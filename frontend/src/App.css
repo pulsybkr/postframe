@@ -1,0 +1,173 @@
+#root {
+  min-height: 100vh;
+}
+
+main {
+  min-height: 100vh;
+  padding: 0 6vw 6rem;
+}
+
+.nav {
+  align-items: center;
+  border-bottom: 1px solid #dcded8;
+  display: flex;
+  justify-content: space-between;
+  padding: 1.25rem 0;
+}
+
+.brand {
+  align-items: center;
+  color: #151714;
+  display: inline-flex;
+  font-size: 1.05rem;
+  font-weight: 700;
+  gap: 0.7rem;
+  text-decoration: none;
+}
+
+.brand-mark {
+  align-items: center;
+  background: #151714;
+  border-radius: 0.45rem;
+  color: #f4f2ec;
+  display: inline-flex;
+  height: 2rem;
+  justify-content: center;
+  width: 2rem;
+}
+
+.environment,
+.label,
+.eyebrow,
+dt {
+  color: #676b63;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hero {
+  margin: 0 auto;
+  max-width: 64rem;
+  padding-top: clamp(4rem, 11vw, 8.5rem);
+}
+
+.eyebrow {
+  color: #a14827;
+  margin-bottom: 1.4rem;
+}
+
+h1 {
+  font-size: clamp(3.2rem, 8vw, 7.5rem);
+  font-weight: 600;
+  letter-spacing: -0.065em;
+  line-height: 0.88;
+  margin: 0;
+  max-width: 12ch;
+}
+
+.intro {
+  color: #5d6159;
+  font-size: clamp(1.05rem, 2vw, 1.3rem);
+  line-height: 1.6;
+  margin: 2.5rem 0 3.5rem auto;
+  max-width: 38rem;
+}
+
+.status-card {
+  background: #e8e9e3;
+  border: 1px solid #d6d8d0;
+  border-radius: 1rem;
+  margin-left: auto;
+  max-width: 42rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.status-heading {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+}
+
+.status-heading strong,
+.status-heading .label {
+  display: block;
+}
+
+.status-heading strong {
+  font-size: 1.15rem;
+  margin-top: 0.2rem;
+}
+
+.pulse {
+  background: #9b3c25;
+  border: 6px solid rgba(155, 60, 37, 0.14);
+  border-radius: 999px;
+  height: 1.5rem;
+  width: 1.5rem;
+}
+
+.is-online .pulse {
+  background: #2f7b4a;
+  border-color: rgba(47, 123, 74, 0.15);
+}
+
+dl {
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(2, 1fr);
+  margin: 2rem 0;
+  overflow: hidden;
+}
+
+dl div {
+  background: #f5f4ef;
+  padding: 1rem;
+}
+
+dd {
+  font-weight: 650;
+  margin: 0.3rem 0 0;
+}
+
+.error {
+  color: #8a2f1d;
+  line-height: 1.5;
+}
+
+button {
+  background: #171916;
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 0.8rem 1.2rem;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #d67950;
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  main {
+    padding-inline: 1.1rem;
+  }
+
+  .environment {
+    display: none;
+  }
+
+  dl {
+    grid-template-columns: 1fr;
+  }
+}

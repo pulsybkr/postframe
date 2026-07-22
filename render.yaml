@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: postframe-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /up
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: postframe-db
+          property: connectionString
+      - key: SECRET_KEY_BASE
+        generateValue: true
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: CLOUDINARY_FOLDER
+        value: postframe-production
+      - key: CORS_ORIGINS
+        sync: false
+      - key: RAILS_LOG_TO_STDOUT
+        value: "true"
+
+databases:
+  - name: postframe-db
+    plan: free
+    region: frankfurt
+    databaseName: postframe_production
+    user: postframe
