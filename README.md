@@ -1,5 +1,7 @@
 # Postframe
 
+Le périmètre fonctionnel, les choix techniques et la feuille de route sont détaillés dans le [cahier des charges du projet](docs/PROJECT_PLAN.md).
+
 Socle technique du mini-éditeur de visuels : React/Vite côté client, Rails API côté serveur, PostgreSQL pour les données et Cloudinary pour les images.
 
 ## Lancer le projet en local
