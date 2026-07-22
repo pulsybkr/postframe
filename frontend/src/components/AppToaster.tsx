@@ -3,7 +3,7 @@ import { Toaster } from 'react-hot-toast'
 export function AppToaster() {
   return (
     <Toaster
-      position="bottom-center"
+      position="bottom-right"
       gutter={10}
       containerStyle={{ bottom: 24 }}
       toastOptions={{

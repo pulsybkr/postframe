@@ -3,8 +3,12 @@ import { toast } from 'react-hot-toast'
 import { AppToaster } from './components/AppToaster'
 import { AuthDialog, type AuthMode } from './components/AuthDialog'
 import { Brand } from './components/Brand'
+import { DeleteProjectDialog } from './components/DeleteProjectDialog'
+import { ProjectDialog, type ProjectDialogMode } from './components/ProjectDialog'
 import { getCurrentUser, logout, type User } from './lib/api'
+import type { ProjectDraft } from './lib/projects'
 import { Dashboard } from './pages/Dashboard'
+import { EditorWorkspace } from './pages/EditorWorkspace'
 import { PublicHome } from './pages/PublicHome'
 import './App.css'
 
@@ -21,6 +25,10 @@ function App() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [authMode, setAuthMode] = useState<AuthMode | null>(null)
+  const [projectDialogMode, setProjectDialogMode] = useState<ProjectDialogMode | null>(null)
+  const [projects, setProjects] = useState<ProjectDraft[]>([])
+  const [activeProject, setActiveProject] = useState<ProjectDraft | null>(null)
+  const [projectPendingDeletion, setProjectPendingDeletion] = useState<ProjectDraft | null>(null)
 
   useEffect(() => {
     async function restoreSession() {
@@ -39,14 +47,32 @@ function App() {
   async function handleLogout() {
     await logout()
     setUser(null)
+    setActiveProject(null)
+  }
+
+  function deleteProject() {
+    if (!projectPendingDeletion) return
+    const deletedProject = projectPendingDeletion
+    setProjects((currentProjects) => currentProjects.filter((project) => project.id !== deletedProject.id))
+    setProjectPendingDeletion(null)
+    toast.success('Projet supprimé.')
   }
 
   if (loading) return <LoadingScreen />
 
   return (
     <>
-      {user ? (
-        <Dashboard user={user} onLogout={handleLogout} />
+      {user && activeProject ? (
+        <EditorWorkspace project={activeProject} onBack={() => setActiveProject(null)} />
+      ) : user ? (
+        <Dashboard
+          user={user}
+          projects={projects}
+          onLogout={handleLogout}
+          onOpenProject={setActiveProject}
+          onOpenProjectDialog={setProjectDialogMode}
+          onRequestDelete={setProjectPendingDeletion}
+        />
       ) : (
         <PublicHome onOpenAuth={setAuthMode} />
       )}
@@ -60,6 +86,27 @@ function App() {
             setUser(authenticatedUser)
             setAuthMode(null)
           }}
+        />
+      )}
+      {projectDialogMode && (
+        <ProjectDialog
+          key={projectDialogMode}
+          mode={projectDialogMode}
+          onClose={() => setProjectDialogMode(null)}
+          onModeChange={setProjectDialogMode}
+          onCreate={(project) => {
+            setProjects((currentProjects) => [project, ...currentProjects])
+            setActiveProject(project)
+            setProjectDialogMode(null)
+            toast.success('Projet créé. Vous pouvez commencer à composer.')
+          }}
+        />
+      )}
+      {projectPendingDeletion && (
+        <DeleteProjectDialog
+          project={projectPendingDeletion}
+          onClose={() => setProjectPendingDeletion(null)}
+          onConfirm={deleteProject}
         />
       )}
       {!authMode && <AppToaster />}
