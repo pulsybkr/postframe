@@ -7,6 +7,8 @@ Rails.application.routes.draw do
 
   namespace :api do
     namespace :v1 do
+      resource :registration, only: :create
+      resource :session, only: %i[show create destroy]
       get "status", to: "status#show"
     end
   end

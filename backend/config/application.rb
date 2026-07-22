@@ -28,5 +28,9 @@ module Postframe
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+
+    # Authentication uses an encrypted cookie containing the id of a
+    # database-backed Session record.
+    config.middleware.use ActionDispatch::Cookies
   end
 end

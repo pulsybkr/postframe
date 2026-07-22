@@ -1,6 +1,8 @@
 module Api
   module V1
     class StatusController < ApplicationController
+      allow_unauthenticated_access
+
       def show
         ActiveRecord::Base.connection.select_value("SELECT 1")
 
