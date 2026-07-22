@@ -21,7 +21,9 @@ services:
       dockerfile: Dockerfile.dev
     command: bash -c "rm -f tmp/pids/server.pid && bin/rails db:prepare && bin/rails server -b 0.0.0.0"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postframe_development}
+      # Set DATABASE_URL in .env to use a shared hosted development database.
+      # Without it, Compose keeps using the local PostgreSQL service below.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postframe_development}}
       TEST_DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/postframe_test
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}

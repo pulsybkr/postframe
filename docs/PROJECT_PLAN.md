@@ -43,7 +43,7 @@ Déploiement :
   Images    -> Cloudinary
 ```
 
-Le navigateur fabrique le rendu final dans un canvas. Ce rendu est transformé en `Blob`, envoyé à Rails avec `FormData`, puis attaché au modèle avec Active Storage. Les secrets Cloudinary restent exclusivement côté backend.
+Le navigateur utilise Fabric.js pour construire un projet rééditable et fabriquer le rendu final dans un canvas. L’état Fabric est enregistré en JSON versionné. Le rendu final est transformé en `Blob`, envoyé à Rails avec `FormData`, puis attaché au projet avec Active Storage. Les secrets Cloudinary restent exclusivement côté backend.
 
 ## 4. Technologies retenues
 
@@ -68,12 +68,13 @@ Ces dépendances seront ajoutées au moment où leur fonctionnalité sera dével
 
 | Bibliothèque | Usage prévu |
 |---|---|
-| `konva` + `react-konva` | Canvas, calques, déplacement, redimensionnement, filtres et export |
-| `use-image` | Chargement fiable des images dans Konva |
+| `fabric` | Canvas, objets éditables, texte, calques, filtres, sérialisation JSON et export |
 | `zustand` | État de l’éditeur, sélection des calques et historique annuler/rétablir |
 | `@tanstack/react-query` | Requêtes API, cache, états de chargement et erreurs |
-| `react-router-dom` | Navigation entre éditeur, bibliothèque et détail |
+| `react-router-dom` | Navigation entre accueil, éditeur, bibliothèque et projet |
 | `react-dropzone` | Import par clic et glisser-déposer |
+| `idb` | Brouillons locaux dans IndexedDB, avec JSON et fichiers temporaires |
+| `@phosphor-icons/react` | Icônes cohérentes pour les actions et outils |
 | `zod` | Validation des données reçues par le frontend |
 | Vitest + React Testing Library | Tests unitaires et tests de composants |
 | Playwright | Tests de bout en bout du parcours principal |
@@ -82,18 +83,49 @@ Les dépendances doivent rester limitées à un besoin concret. Elles ne seront 
 
 ## 5. Fonctionnalités à développer
 
-### 5.1 Navigation et structure de l’application — P0
+### 5.1 Authentification et propriété des projets — P0
 
-- [ ] Route `/` ou `/editor` : éditeur de visuels.
-- [ ] Route `/library` : bibliothèque des créations.
-- [ ] Route `/visuals/:id` : consultation d’un visuel.
-- [ ] Navigation claire entre l’éditeur et la bibliothèque.
+- [x] Inscription avec prénom, email et mot de passe.
+- [x] Connexion avec email et mot de passe.
+- [x] Déconnexion depuis le menu utilisateur.
+- [x] Session persistée dans un cookie `HttpOnly`, `Secure` en production et `SameSite=Lax`.
+- [x] Récupération de l’utilisateur courant au chargement de l’application.
+- [ ] Protection de la bibliothèque, de l’éditeur et des projets.
+- [x] Validation du prénom, normalisation de l’email et mot de passe d’au moins 8 caractères.
+- [x] Messages distincts pour les erreurs de saisie et les erreurs réseau.
+- [ ] Chaque requête de projet est limitée à l’utilisateur connecté.
+- [ ] Aucune information ne permet d’ouvrir le projet d’un autre utilisateur.
+
+L’authentification s’appuie sur le générateur natif de Rails 8, `bcrypt`, un modèle `Session` en base et un cookie de session chiffré. En production, les appels `/api/*` passent par une réécriture Vercel vers Render afin de conserver un échange même origine et de ne pas stocker de jeton dans `localStorage`.
+
+Critères de validation : un visiteur peut créer un compte, rester connecté après actualisation, se déconnecter et ne peut pas accéder à la bibliothèque sans session valide.
+
+### 5.2 Accueil et parcours principal — P0
+
+- [ ] Route `/` : accueil inspiré des outils comme Figma.
+- [x] Pour un visiteur : présentation courte, actions `Créer un compte` et `Se connecter`.
+- [x] Inscription et connexion dans une modale simple afin d’éviter des pages intermédiaires inutiles.
+- [x] Pour un utilisateur connecté : action principale `Créer un projet`.
+- [ ] Affichage des projets récents pour continuer un travail existant.
+- [x] État vide pédagogique lorsque la bibliothèque ne contient aucun projet.
+- [x] Menu utilisateur avec prénom, email et déconnexion.
+- [ ] Route `/projects/new` : nouvel éditeur.
+- [ ] Route `/projects/:id` : ouverture et édition d’un projet existant.
 - [ ] Page 404 simple pour les routes inconnues.
-- [ ] Gestion globale des erreurs inattendues.
 
-Critères de validation : les routes fonctionnent après un rechargement direct sur Vercel et l’utilisateur ne perd pas la navigation principale sur mobile.
+Le nombre de pages doit rester faible. Les confirmations, formulaires courts et réglages contextuels utilisent des modales ou panneaux seulement lorsque cela évite une rupture réelle dans le parcours.
 
-### 5.2 Import d’image — P0
+### 5.3 Navigation et structure de l’éditeur — P0
+
+- [ ] Barre supérieure avec retour à l’accueil, nom du projet et action d’enregistrement.
+- [ ] Barre d’outils compacte avec icônes et libellés accessibles.
+- [ ] Canvas central qui conserve un maximum d’espace disponible.
+- [ ] Inspecteur contextuel qui change selon l’objet sélectionné.
+- [ ] Liste des calques intégrée au même espace de travail.
+
+Critères de validation : les routes fonctionnent après un rechargement direct sur Vercel et l’utilisateur comprend immédiatement comment revenir à ses projets.
+
+### 5.4 Import d’image — P0
 
 - [ ] Sélection d’un fichier depuis l’appareil.
 - [ ] Import par glisser-déposer.
@@ -106,7 +138,7 @@ Critères de validation : les routes fonctionnent après un rechargement direct 
 
 Critères de validation : un fichier valide apparaît dans l’éditeur, un fichier invalide n’est jamais ajouté, et chaque erreur indique une action possible.
 
-### 5.3 Formats de publication — P0
+### 5.5 Formats de publication — P0
 
 - [ ] Carré `1:1` — 1080 × 1080 px.
 - [ ] Portrait `4:5` — 1080 × 1350 px.
@@ -117,7 +149,7 @@ Critères de validation : un fichier valide apparaît dans l’éditeur, un fich
 
 Le canvas conserve toujours ses dimensions logiques d’export. Seul son affichage CSS est réduit dans l’interface.
 
-### 5.4 Placement de l’image — P0
+### 5.6 Placement de l’image — P0
 
 - [ ] Remplissage automatique du cadre en mode `cover`.
 - [ ] Déplacement horizontal et vertical à la souris ou au toucher.
@@ -125,7 +157,7 @@ Le canvas conserve toujours ses dimensions logiques d’export. Seul son afficha
 - [ ] Bouton de recentrage.
 - [ ] Conservation de la position lors d’une modification de texte ou de filtre.
 
-### 5.5 Calques de texte — P0
+### 5.7 Calques de texte — P0
 
 - [ ] Ajout d’un ou plusieurs textes.
 - [ ] Modification du contenu.
@@ -138,7 +170,7 @@ Le canvas conserve toujours ses dimensions logiques d’export. Seul son afficha
 - [ ] Désélection en cliquant en dehors d’un élément.
 - [ ] Contour de sélection visible dans l’éditeur mais absent de l’export.
 
-### 5.6 Filtres d’image — P0
+### 5.8 Filtres d’image — P0
 
 - [ ] Aucun filtre.
 - [ ] Noir et blanc.
@@ -150,7 +182,7 @@ Le canvas conserve toujours ses dimensions logiques d’export. Seul son afficha
 
 Les filtres sont non destructifs : ils modifient l’état de l’éditeur, jamais le fichier source.
 
-### 5.7 Export du rendu — P0
+### 5.9 Export du rendu — P0
 
 - [ ] Génération du visuel aux dimensions exactes du format choisi.
 - [ ] Masquage des poignées, guides et éléments d’interface avant export.
@@ -161,28 +193,29 @@ Les filtres sont non destructifs : ils modifient l’état de l’éditeur, jama
 
 Le rendu doit être aplati : l’image, les textes et les filtres sont fusionnés dans un seul fichier prêt à publier.
 
-### 5.8 Enregistrement via l’API — P0
+### 5.10 Enregistrement via l’API — P0
 
-- [ ] Création d’un visuel par requête `multipart/form-data`.
+- [ ] Création d’un projet par requête `multipart/form-data`.
 - [ ] Envoi du rendu final sans conversion en Base64.
-- [ ] Envoi des métadonnées et de l’état éditable en JSON.
+- [ ] Envoi des métadonnées et de l’état Fabric.js en JSON versionné.
 - [ ] Indicateur de progression ou d’attente pendant l’enregistrement.
 - [ ] Confirmation après succès.
 - [ ] Message et bouton de nouvelle tentative en cas d’échec.
 - [ ] Prévention des doubles enregistrements pendant une requête active.
 
-### 5.9 Bibliothèque — P0
+### 5.11 Bibliothèque — P0
 
-- [ ] Liste paginée des visuels enregistrés.
+- [ ] Bibliothèque privée appartenant à l’utilisateur connecté.
+- [ ] Liste paginée des projets enregistrés.
 - [ ] Grille responsive avec miniature et date de création.
-- [ ] État vide invitant à créer le premier visuel.
+- [ ] État vide invitant à créer le premier projet.
 - [ ] Squelette de chargement.
 - [ ] Affichage clair des erreurs API.
-- [ ] Ouverture de la fiche d’un visuel.
+- [ ] Ouverture directe d’un projet pour continuer son édition.
 - [ ] Téléchargement de l’image finale.
 - [ ] Suppression avec confirmation.
 
-### 5.10 Détail d’un visuel — P0
+### 5.12 Détail d’un projet — P0
 
 - [ ] Rendu en grand format.
 - [ ] Titre, légende, format, dimensions et date.
@@ -190,7 +223,7 @@ Le rendu doit être aplati : l’image, les textes et les filtres sont fusionné
 - [ ] Suppression.
 - [ ] Retour vers la bibliothèque.
 
-### 5.11 Responsive et accessibilité — P0
+### 5.13 Responsive et accessibilité — P0
 
 - [ ] Interface utilisable sur ordinateur, tablette et mobile.
 - [ ] Sur ordinateur : canvas central, outils et propriétés en panneaux latéraux.
@@ -226,15 +259,37 @@ Le rendu doit être aplati : l’image, les textes et les filtres sont fusionné
 - [ ] Choix avancé de la qualité d’export JPEG.
 - [ ] Historique des versions d’un visuel.
 - [ ] Partage par lien public.
-- [ ] Authentification et espace personnel si le produit devient multi-utilisateur.
 
 ## 8. Modèle de données prévu
 
-### Table `visuals`
+### Table `users`
 
 | Champ | Type | Règle |
 |---|---|---|
 | `id` | bigint | Clé primaire |
+| `first_name` | string | Obligatoire |
+| `email_address` | string | Obligatoire, normalisé et unique |
+| `password_digest` | string | Mot de passe chiffré par `bcrypt` |
+| `created_at` | datetime | Géré par Rails |
+| `updated_at` | datetime | Géré par Rails |
+
+### Table `sessions`
+
+| Champ | Type | Règle |
+|---|---|---|
+| `id` | bigint | Identifiant conservé dans le cookie chiffré |
+| `user_id` | bigint | Utilisateur propriétaire de la session |
+| `ip_address` | string | Information de sécurité |
+| `user_agent` | string | Information de sécurité |
+| `created_at` | datetime | Début de la session |
+| `updated_at` | datetime | Géré par Rails |
+
+### Table `projects`
+
+| Champ | Type | Règle |
+|---|---|---|
+| `id` | bigint | Clé primaire |
+| `user_id` | bigint | Propriétaire du projet, obligatoire |
 | `title` | string | Obligatoire, longueur limitée |
 | `caption` | text | Facultatif |
 | `format` | string | `square`, `portrait` ou `story` |
@@ -289,13 +344,17 @@ Préfixe recommandé : `/api/v1`.
 
 | Méthode | Route | Fonction |
 |---|---|---|
-| `GET` | `/api/v1/visuals` | Lister les visuels |
-| `GET` | `/api/v1/visuals/:id` | Consulter un visuel |
-| `POST` | `/api/v1/visuals` | Créer un visuel et envoyer ses images |
-| `PATCH` | `/api/v1/visuals/:id` | Modifier ses métadonnées ou son rendu |
-| `DELETE` | `/api/v1/visuals/:id` | Supprimer le visuel et ses pièces jointes |
+| `POST` | `/api/v1/registrations` | Créer un utilisateur et ouvrir sa session |
+| `POST` | `/api/v1/session` | Se connecter |
+| `GET` | `/api/v1/session` | Récupérer l’utilisateur courant |
+| `DELETE` | `/api/v1/session` | Se déconnecter |
+| `GET` | `/api/v1/projects` | Lister les projets de l’utilisateur |
+| `GET` | `/api/v1/projects/:id` | Consulter son projet |
+| `POST` | `/api/v1/projects` | Créer un projet et envoyer ses images |
+| `PATCH` | `/api/v1/projects/:id` | Modifier ses métadonnées ou son rendu |
+| `DELETE` | `/api/v1/projects/:id` | Supprimer le projet et ses pièces jointes |
 
-Une réponse de visuel devra notamment fournir :
+Une réponse de projet devra notamment fournir :
 
 - son identifiant et ses métadonnées ;
 - son `editor_state` lorsque nécessaire ;
@@ -346,7 +405,7 @@ CLOUDINARY_FOLDER=postframe
 
 ### Backend
 
-- Tests du modèle `Visual` et de ses validations.
+- Tests du modèle `Project` et de ses validations.
 - Tests de requêtes pour chaque route de l’API.
 - Test d’envoi multipart avec une image valide.
 - Tests des fichiers refusés et des erreurs de validation.
@@ -379,27 +438,39 @@ CLOUDINARY_FOLDER=postframe
 - [x] Active Storage configuré avec Cloudinary.
 - [x] Variables d’environnement documentées et exclues de Git.
 
-### Jalon 1 — Données et API
+### Jalon 1 — Authentification
 
-- [ ] Modèle `Visual` et migration.
+- [x] Modèles `User` et `Session`.
+- [x] Inscription avec prénom, email et mot de passe.
+- [x] Connexion et déconnexion par cookie de session.
+- [x] Récupération de l’utilisateur courant.
+- [x] Interface React et modale d’authentification.
+- [x] Accueil connecté avec bibliothèque vide.
+- [x] Tests des parcours valides et invalides.
+
+Livrable : un utilisateur peut créer son compte, rester connecté après actualisation, voir son accueil privé et se déconnecter.
+
+### Jalon 2 — Données et API des projets
+
+- [ ] Modèle `Project`, relation avec `User` et migration.
 - [ ] Pièces jointes Active Storage.
 - [ ] Endpoints CRUD et sérialisation JSON.
 - [ ] Validations et tests de requêtes.
 - [ ] Vérification réelle du stockage Cloudinary en production.
 
-Livrable : un visuel peut être créé, listé, consulté et supprimé via l’API.
+Livrable : un projet peut être créé, listé, consulté et supprimé via l’API par son propriétaire.
 
-### Jalon 2 — Squelette de l’éditeur
+### Jalon 3 — Squelette de l’éditeur
 
 - [ ] Routes et mise en page responsive.
 - [ ] Import d’image.
-- [ ] Canvas Konva.
+- [ ] Canvas Fabric.js et sérialisation JSON.
 - [ ] Formats 1:1, 4:5 et 9:16.
 - [ ] Placement et zoom de l’image.
 
 Livrable : une image locale peut être cadrée dans chaque format.
 
-### Jalon 3 — Outils créatifs
+### Jalon 4 — Outils créatifs
 
 - [ ] Ajout et édition des calques de texte.
 - [ ] Déplacement et redimensionnement.
@@ -408,7 +479,7 @@ Livrable : une image locale peut être cadrée dans chaque format.
 
 Livrable : l’aperçu final peut être entièrement composé dans le navigateur.
 
-### Jalon 4 — Export et sauvegarde
+### Jalon 5 — Export et sauvegarde
 
 - [ ] Export natif PNG.
 - [ ] Téléchargement local.
@@ -417,7 +488,7 @@ Livrable : l’aperçu final peut être entièrement composé dans le navigateur
 
 Livrable : un visuel composé est sauvegardé dans Cloudinary et PostgreSQL.
 
-### Jalon 5 — Bibliothèque
+### Jalon 6 — Bibliothèque
 
 - [ ] Galerie responsive.
 - [ ] Page de détail.
@@ -426,7 +497,7 @@ Livrable : un visuel composé est sauvegardé dans Cloudinary et PostgreSQL.
 
 Livrable : le parcours principal P0 est complet en local et en production.
 
-### Jalon 6 — Qualité et fonctions P1
+### Jalon 7 — Qualité et fonctions P1
 
 - [ ] Tests de bout en bout.
 - [ ] Accessibilité et navigation mobile.
