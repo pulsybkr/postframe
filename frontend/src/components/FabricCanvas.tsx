@@ -5,6 +5,7 @@ import type { ProjectDraft } from '../lib/projects'
 export type ImageFilter = 'none' | 'grayscale' | 'sepia' | 'brightness' | 'contrast'
 export type LayerKind = 'image' | 'text' | 'shape' | 'filter'
 export type ShapeKind = 'rectangle' | 'circle' | 'triangle' | 'ellipse' | 'diamond' | 'line'
+export type TextPreset = 'body' | 'title' | 'subtitle' | 'outline'
 
 export type CanvasLayer = {
   id: string
@@ -31,10 +32,11 @@ export type SelectedLayer = CanvasLayer & {
 export type FabricCanvasHandle = {
   addImage: (file: File) => Promise<void>
   addShape: (shape?: ShapeKind) => void
-  addText: () => void
+  addText: (preset?: TextPreset) => void
   exportPng: () => Promise<string | null>
   getLayers: () => CanvasLayer[]
   reorderLayer: (id: string, targetDisplayIndex: number) => void
+  removeLayer: (id: string) => void
   removeActiveLayer: () => void
   selectLayer: (id: string) => void
   setActiveFill: (color: string) => void
@@ -42,7 +44,7 @@ export type FabricCanvasHandle = {
   setActiveObjectStyle: (style: { opacity?: number; angle?: number }) => void
   setBackground: (color: string) => void
   setFilter: (filter: ImageFilter) => void
-  setGlobalFilter: (filter: ImageFilter) => void
+  setGlobalFilter: (filter: ImageFilter, intensity?: number) => void
   cropActiveImage: () => void
   containActiveImage: () => void
   centerActiveImage: () => void
@@ -52,6 +54,7 @@ export type FabricCanvasHandle = {
 
 type FabricCanvasProps = {
   onChange: (content: Record<string, unknown>, background: string | undefined) => void
+  onGlobalFilterChange: (filter: ImageFilter, intensity: number) => void
   onLayersChange: (layers: CanvasLayer[]) => void
   onSelectionChange: (selection: SelectedLayer | null) => void
   project: ProjectDraft
@@ -59,18 +62,21 @@ type FabricCanvasProps = {
 
 const maximumInsertedImageSize = 2 * 1024 * 1024
 
-export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(function FabricCanvas({ onChange, onLayersChange, onSelectionChange, project }, ref) {
+export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(function FabricCanvas({ onChange, onGlobalFilterChange, onLayersChange, onSelectionChange, project }, ref) {
   const canvasElementRef = useRef<HTMLCanvasElement>(null)
   const canvasRef = useRef<Canvas | null>(null)
   const isHydratingRef = useRef(true)
   const onChangeRef = useRef(onChange)
   const onLayersChangeRef = useRef(onLayersChange)
   const onSelectionChangeRef = useRef(onSelectionChange)
+  const onGlobalFilterChangeRef = useRef(onGlobalFilterChange)
   const projectRef = useRef(project)
   const [globalFilterValue, setGlobalFilterValue] = useState<ImageFilter>('none')
+  const [globalFilterIntensity, setGlobalFilterIntensity] = useState(100)
   onChangeRef.current = onChange
   onLayersChangeRef.current = onLayersChange
   onSelectionChangeRef.current = onSelectionChange
+  onGlobalFilterChangeRef.current = onGlobalFilterChange
   projectRef.current = project
 
   const emitLayers = useCallback(() => {
@@ -89,7 +95,7 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
     const canvas = canvasRef.current
     if (!canvas || isHydratingRef.current) return
     onChangeRef.current(
-      { fabric: canvas.toObject(['postframeId', 'postframeKind', 'postframeName', 'postframeFilter']) } as Record<string, unknown>,
+      { fabric: canvas.toObject(['postframeId', 'postframeKind', 'postframeName', 'postframeFilter', 'postframeFilterIntensity']) } as Record<string, unknown>,
       typeof canvas.backgroundColor === 'string' ? canvas.backgroundColor : undefined,
     )
     emitLayers()
@@ -136,9 +142,15 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       const savedFilter = canvas.getObjects().find((object) => objectMeta(object).postframeKind === 'filter')
       if (savedFilter) {
         const filterValue = objectMeta(savedFilter).postframeFilter ?? inferLegacyFilter(savedFilter)
+        const filterIntensity = clampFilterIntensity(objectMeta(savedFilter).postframeFilterIntensity ?? 100)
         objectMeta(savedFilter).postframeFilter = filterValue
-        savedFilter.set({ excludeFromExport: false, fill: 'transparent', globalCompositeOperation: 'source-over', opacity: 0 })
+        objectMeta(savedFilter).postframeFilterIntensity = filterIntensity
+        syncFilterLayer(canvas, savedFilter)
         setGlobalFilterValue(filterValue)
+        setGlobalFilterIntensity(filterIntensity)
+        onGlobalFilterChangeRef.current(filterValue, filterIntensity)
+      } else {
+        onGlobalFilterChangeRef.current('none', 100)
       }
       isHydratingRef.current = false
       canvas.requestRenderAll()
@@ -174,7 +186,7 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       const canvas = canvasRef.current
       if (!canvas) return
       const image = await FabricImage.fromURL(source)
-      fitImageToCanvas(canvas, image, 0.72)
+      fitImageToCanvas(canvas, image, 0.82, 'contain')
       nameObject(image, 'image', file.name)
       canvas.add(image)
       canvas.setActiveObject(image)
@@ -193,10 +205,10 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
-    addText() {
+    addText(preset = 'body') {
       const canvas = canvasRef.current
       if (!canvas) return
-      const text = new IText('Double-cliquez pour écrire', { fill: '#1f1d1b', fontFamily: 'Arial', fontSize: Math.max(32, Math.round(canvas.width! / 18)), left: canvas.width! * 0.12, top: canvas.height! * 0.45 })
+      const text = createPresetText(canvas, preset)
       nameObject(text, 'text', 'Texte')
       canvas.add(text)
       canvas.setActiveObject(text)
@@ -208,7 +220,7 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       if (!canvas) return null
       const source = canvas.toDataURL({ format: 'png', multiplier: 1 })
       if (globalFilterValue === 'none') return source
-      return applyFilterToDataUrl(source, canvas.width!, canvas.height!, globalFilterValue)
+      return applyFilterToDataUrl(source, canvas.width!, canvas.height!, globalFilterValue, globalFilterIntensity)
     },
     getLayers() {
       return canvasRef.current?.getObjects().map(toLayer).reverse() ?? []
@@ -227,6 +239,15 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       const object = canvas?.getObjects().find((item) => objectMeta(item).postframeId === id)
       if (!canvas || !object) return
       canvas.moveObjectTo(object, Math.max(0, canvas.getObjects().length - 1 - targetDisplayIndex))
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    removeLayer(id) {
+      const canvas = canvasRef.current
+      const object = canvas?.getObjects().find((item) => objectMeta(item).postframeId === id)
+      if (!canvas || !object || objectMeta(object).postframeKind === 'filter') return
+      canvas.remove(object)
+      canvas.discardActiveObject()
       canvas.requestRenderAll()
       emitChange()
     },
@@ -279,26 +300,25 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
-    setGlobalFilter(filter) {
+    setGlobalFilter(filter, requestedIntensity = globalFilterIntensity) {
       const canvas = canvasRef.current
       if (!canvas) return
+      const intensity = clampFilterIntensity(requestedIntensity)
       const existing = canvas.getObjects().find((item) => objectMeta(item).postframeKind === 'filter')
       if (filter === 'none') {
         if (existing) canvas.remove(existing)
       } else {
-        const overlay = existing ?? new Rect({ evented: false, excludeFromExport: false, height: canvas.height!, left: 0, selectable: false, top: 0, width: canvas.width! })
-        overlay.set({
-          excludeFromExport: false,
-          fill: 'transparent',
-          globalCompositeOperation: 'source-over',
-          opacity: 0,
-        })
+        const overlay = existing ?? new Rect()
+        syncFilterLayer(canvas, overlay)
         objectMeta(overlay).postframeFilter = filter
+        objectMeta(overlay).postframeFilterIntensity = intensity
         nameObject(overlay, 'filter', filter === 'grayscale' ? 'Filtre monochrome' : filter === 'sepia' ? 'Filtre sépia' : filter === 'contrast' ? 'Filtre contraste' : 'Filtre lumière')
         if (!existing) canvas.add(overlay)
         canvas.bringObjectToFront(overlay)
       }
       setGlobalFilterValue(filter)
+      setGlobalFilterIntensity(intensity)
+      onGlobalFilterChangeRef.current(filter, intensity)
       canvas.requestRenderAll()
       emitChange()
     },
@@ -332,8 +352,10 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       const image = canvas?.getActiveObject()
       if (!canvas || !(image instanceof FabricImage)) throw new Error('Sélectionnez une image à recentrer.')
       image.set({
-        left: (canvas.width! - image.getScaledWidth()) / 2,
-        top: (canvas.height! - image.getScaledHeight()) / 2,
+        left: canvas.width! / 2,
+        originX: 'center',
+        originY: 'center',
+        top: canvas.height! / 2,
       })
       image.setCoords()
       canvas.requestRenderAll()
@@ -356,17 +378,17 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       if (!canvas) return
       canvas.setDimensions({ height: format.height, width: format.width })
       const filter = canvas.getObjects().find((item) => objectMeta(item).postframeKind === 'filter')
-      filter?.set({ height: format.height, width: format.width })
+      if (filter) syncFilterLayer(canvas, filter)
       canvas.requestRenderAll()
       emitChange()
     },
-  }), [emitChange, emitSelection, globalFilterValue])
+  }), [emitChange, emitSelection, globalFilterIntensity, globalFilterValue])
 
-  return <div className="editor-fabric-canvas" style={{ filter: globalFilterCss(globalFilterValue) }}><canvas ref={canvasElementRef} /></div>
+  return <div className="editor-fabric-canvas" style={{ filter: globalFilterCss(globalFilterValue, globalFilterIntensity) }}><canvas ref={canvasElementRef} /></div>
 })
 
 function objectMeta(object: FabricObject) {
-  return object as FabricObject & { postframeFilter?: ImageFilter; postframeId?: string; postframeKind?: LayerKind; postframeName?: string }
+  return object as FabricObject & { postframeFilter?: ImageFilter; postframeFilterIntensity?: number; postframeId?: string; postframeKind?: LayerKind; postframeName?: string }
 }
 
 function nameObject(object: FabricObject, kind: LayerKind, name: string) {
@@ -415,11 +437,92 @@ function toSelectedLayer(object: FabricObject): SelectedLayer {
 }
 
 function fitImageToCanvas(canvas: Canvas, image: FabricImage, margin = 1, mode: 'cover' | 'contain' = 'cover') {
-  const scaleX = (canvas.width! * margin) / image.width!
-  const scaleY = (canvas.height! * margin) / image.height!
+  const element = image.getElement()
+  const sourceWidth = image.width || ('naturalWidth' in element ? element.naturalWidth : element.width)
+  const sourceHeight = image.height || ('naturalHeight' in element ? element.naturalHeight : element.height)
+  const scaleX = (canvas.width! * margin) / sourceWidth
+  const scaleY = (canvas.height! * margin) / sourceHeight
   const scale = mode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY)
-  image.set({ left: (canvas.width! - image.width! * scale) / 2, scaleX: scale, scaleY: scale, top: (canvas.height! - image.height! * scale) / 2 })
+  image.set({
+    left: canvas.width! / 2,
+    originX: 'center',
+    originY: 'center',
+    scaleX: scale,
+    scaleY: scale,
+    top: canvas.height! / 2,
+  })
   image.setCoords()
+}
+
+function createPresetText(canvas: Canvas, preset: TextPreset) {
+  const baseSize = Math.max(32, Math.round(canvas.width! / 18))
+  const presets = {
+    body: {
+      fill: '#1f1d1b',
+      fontFamily: 'Arial',
+      fontSize: baseSize,
+      fontWeight: 'normal',
+      text: 'Double-cliquez pour écrire',
+    },
+    title: {
+      fill: '#1f1d1b',
+      fontFamily: 'Arial',
+      fontSize: Math.round(baseSize * 1.8),
+      fontWeight: 'bold',
+      text: 'Votre grand titre',
+    },
+    subtitle: {
+      fill: '#e76b4d',
+      fontFamily: 'Georgia',
+      fontSize: Math.round(baseSize * 1.15),
+      fontStyle: 'italic' as const,
+      fontWeight: 'normal',
+      text: 'Une ligne qui donne le ton',
+    },
+    outline: {
+      fill: '#ffffff',
+      fontFamily: 'Impact',
+      fontSize: Math.round(baseSize * 1.65),
+      fontWeight: 'normal',
+      paintFirst: 'stroke' as const,
+      stroke: '#1f1d1b',
+      strokeWidth: Math.max(2, Math.round(baseSize * 0.08)),
+      text: 'TEXTE CONTOUR',
+    },
+  }[preset]
+
+  const { text, ...style } = presets
+  return new IText(text, {
+    ...style,
+    left: canvas.width! / 2,
+    originX: 'center',
+    originY: 'center',
+    textAlign: 'center',
+    top: canvas.height! / 2,
+  })
+}
+
+function clampFilterIntensity(intensity: number) {
+  return Math.max(0, Math.min(100, Math.round(intensity)))
+}
+
+function syncFilterLayer(canvas: Canvas, layer: FabricObject) {
+  layer.set({
+    evented: false,
+    excludeFromExport: false,
+    fill: 'transparent',
+    height: canvas.height!,
+    left: 0,
+    opacity: 0,
+    originX: 'left',
+    originY: 'top',
+    scaleX: 1,
+    scaleY: 1,
+    selectable: false,
+    top: 0,
+    width: canvas.width!,
+  })
+  layer.setCoords()
 }
 
 function createFilter(filter: Exclude<ImageFilter, 'none'>) {
@@ -429,11 +532,12 @@ function createFilter(filter: Exclude<ImageFilter, 'none'>) {
   return new filters.Brightness({ brightness: 0.14 })
 }
 
-function globalFilterCss(filter: ImageFilter) {
-  if (filter === 'grayscale') return 'grayscale(1)'
-  if (filter === 'sepia') return 'sepia(0.82)'
-  if (filter === 'brightness') return 'brightness(1.16)'
-  if (filter === 'contrast') return 'contrast(1.2)'
+function globalFilterCss(filter: ImageFilter, intensity = 100) {
+  const amount = clampFilterIntensity(intensity) / 100
+  if (filter === 'grayscale') return `grayscale(${amount})`
+  if (filter === 'sepia') return `sepia(${0.82 * amount})`
+  if (filter === 'brightness') return `brightness(${1 + 0.32 * amount})`
+  if (filter === 'contrast') return `contrast(${1 + 0.4 * amount})`
   return 'none'
 }
 
@@ -444,7 +548,7 @@ function inferLegacyFilter(object: FabricObject): ImageFilter {
   return 'brightness'
 }
 
-async function applyFilterToDataUrl(source: string, width: number, height: number, filter: ImageFilter) {
+async function applyFilterToDataUrl(source: string, width: number, height: number, filter: ImageFilter, intensity: number) {
   const image = new Image()
   image.src = source
   await image.decode()
@@ -453,7 +557,7 @@ async function applyFilterToDataUrl(source: string, width: number, height: numbe
   output.height = height
   const context = output.getContext('2d')
   if (!context) return source
-  context.filter = globalFilterCss(filter)
+  context.filter = globalFilterCss(filter, intensity)
   context.drawImage(image, 0, 0, width, height)
   return output.toDataURL('image/png')
 }

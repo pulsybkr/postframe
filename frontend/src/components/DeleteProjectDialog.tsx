@@ -35,7 +35,7 @@ export function DeleteProjectDialog({
       <button className="icon-button delete-dialog-close" type="button" aria-label="Fermer" onClick={onClose}><X size={20} weight="bold" /></button>
       <span className="delete-dialog-icon" aria-hidden="true"><Trash size={22} /></span>
       <h2 id="delete-project-title">Supprimer ce projet ?</h2>
-      <p><strong>{project.name}</strong> sera retiré de votre bibliothèque. Cette action ne peut pas être annulée.</p>
+      <p><strong>{project.name}</strong> sera retiré de votre galerie. Cette action ne peut pas être annulée.</p>
       <div className="delete-dialog-actions">
         <button type="button" className="text-button" onClick={onClose} disabled={isDeleting}>Annuler</button>
         <button type="button" className="danger-button" onClick={() => void handleConfirm()} disabled={isDeleting}>{isDeleting ? 'Suppression…' : 'Supprimer le projet'}</button>

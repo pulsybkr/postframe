@@ -36,7 +36,7 @@ function NotFound({ onBack }: { onBack: () => void }) {
       <Brand />
       <p className="section-label">Erreur 404</p>
       <h1>Cette page n’existe pas.</h1>
-      <button type="button" className="primary-button" onClick={onBack}>Retour à la bibliothèque</button>
+      <button type="button" className="primary-button" onClick={onBack}>Retour à la galerie</button>
     </main>
   )
 }
@@ -50,7 +50,9 @@ function App() {
   const [activeProject, setActiveProject] = useState<ProjectDraft | null>(null)
   const [path, setPath] = useState(() => window.location.pathname)
   const [projectPendingDeletion, setProjectPendingDeletion] = useState<ProjectDraft | null>(null)
-  const projectRouteId = path.match(/^\/projects\/([A-Za-z0-9]+)$/)?.[1]
+  const projectRouteId = path === '/projects/new'
+    ? undefined
+    : path.match(/^\/projects\/([A-Za-z0-9]+)$/)?.[1]
   const isKnownAuthenticatedRoute = path === '/' || path === '/projects/new' || Boolean(projectRouteId)
 
   useEffect(() => {
@@ -81,13 +83,12 @@ function App() {
   }
 
   useEffect(() => {
-    const match = path.match(/^\/projects\/([A-Za-z0-9]+)$/)
-    if (!user || !match || activeProject?.id === match[1]) return
-    void getProject(match[1]).then(setActiveProject).catch((error: unknown) => {
+    if (!user || !projectRouteId || activeProject?.id === projectRouteId) return
+    void getProject(projectRouteId).then(setActiveProject).catch((error: unknown) => {
       toast.error(error instanceof Error ? error.message : 'Ce projet est introuvable.')
       navigate('/')
     })
-  }, [activeProject?.id, path, user])
+  }, [activeProject?.id, projectRouteId, user])
 
   async function handleLogout() {
     await logout()
@@ -117,6 +118,12 @@ function App() {
     setActiveProject(savedProject)
   }
 
+  async function renameProject(project: ProjectDraft, name: string) {
+    const savedProject = await updateProject({ ...project, name })
+    setProjects((currentProjects) => currentProjects.map((currentProject) => currentProject.id === savedProject.id ? savedProject : currentProject))
+    if (activeProject?.id === savedProject.id) setActiveProject(savedProject)
+  }
+
   if (loading) return <LoadingScreen />
 
   return (
@@ -133,6 +140,7 @@ function App() {
           projects={projects}
           onLogout={handleLogout}
           onOpenProjectDialog={(mode) => { setProjectDialogMode(mode); if (path !== '/projects/new') navigate('/projects/new') }}
+          onRename={renameProject}
           onRequestDelete={setProjectPendingDeletion}
         />
       ) : (

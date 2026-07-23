@@ -25,6 +25,7 @@ import {
   type ImageFilter,
   type SelectedLayer,
   type ShapeKind,
+  type TextPreset,
 } from '../components/FabricCanvas'
 import { UnsavedChangesDialog } from '../components/UnsavedChangesDialog'
 import { projectFormats, type ProjectDraft } from '../lib/projects'
@@ -39,7 +40,20 @@ const shapes: { kind: ShapeKind; label: string }[] = [
   { kind: 'diamond', label: 'Losange' },
   { kind: 'line', label: 'Ligne' },
 ]
-type Panel = 'layers' | 'format' | 'filter' | null
+const textPresets: { id: TextPreset; label: string; sample: string }[] = [
+  { id: 'body', label: 'Texte simple', sample: 'Aa' },
+  { id: 'title', label: 'Grand titre', sample: 'Tt' },
+  { id: 'subtitle', label: 'Sous-titre', sample: 'It' },
+  { id: 'outline', label: 'Contour', sample: 'OUT' },
+]
+const filterOptions: { id: ImageFilter; label: string }[] = [
+  { id: 'none', label: 'Original' },
+  { id: 'grayscale', label: 'Monochrome' },
+  { id: 'sepia', label: 'Sépia' },
+  { id: 'brightness', label: 'Lumière' },
+  { id: 'contrast', label: 'Contraste' },
+]
+type Panel = 'layers' | 'image' | 'text' | 'shapes' | 'format' | 'filter' | null
 
 export function EditorWorkspace({
   project,
@@ -67,6 +81,8 @@ export function EditorWorkspace({
   const [isPanning, setIsPanning] = useState(false)
   const [viewportSize, setViewportSize] = useState({ height: 640, width: 900 })
   const [draggedLayerId, setDraggedLayerId] = useState<string | null>(null)
+  const [activeFilter, setActiveFilter] = useState<ImageFilter>('none')
+  const [filterIntensity, setFilterIntensity] = useState(100)
 
   useEffect(() => {
     if (projectIdRef.current === project.id) return
@@ -77,6 +93,8 @@ export function EditorWorkspace({
     setHasUnsavedChanges(false)
     setPanel(null)
     setZoom(100)
+    setActiveFilter('none')
+    setFilterIntensity(100)
   }, [project])
 
   useEffect(() => {
@@ -96,6 +114,27 @@ export function EditorWorkspace({
 
   function togglePanel(next: Panel) {
     setPanel((current) => current === next ? null : next)
+  }
+
+  function addText(preset: TextPreset = 'body') {
+    canvasRef.current?.addText(preset)
+    setPanel('text')
+  }
+
+  function selectLayer(selection: SelectedLayer | null) {
+    setSelectedLayer(selection)
+    if (selection?.kind === 'text') setPanel('text')
+    if (selection?.kind === 'image') setPanel('image')
+  }
+
+  function applyGlobalFilter(filter: ImageFilter, intensity = filterIntensity) {
+    setActiveFilter(filter)
+    canvasRef.current?.setGlobalFilter(filter, intensity)
+  }
+
+  function changeFilterIntensity(intensity: number) {
+    setFilterIntensity(intensity)
+    if (activeFilter !== 'none') canvasRef.current?.setGlobalFilter(activeFilter, intensity)
   }
 
   async function addImage(file?: File) {
@@ -245,7 +284,7 @@ export function EditorWorkspace({
   return (
     <div className="editor-shell">
       <header className="editor-topbar">
-        <button type="button" className="editor-back" onClick={requestExit}>← Bibliothèque</button>
+        <button type="button" className="editor-back" onClick={requestExit}>← Galerie</button>
         <div className="editor-project-name"><span>Projet</span><strong>{draft.name}</strong></div>
         <EditorActionMenu onSave={async () => { await saveProject() }} onExport={exportImage} onQuit={requestExit} />
       </header>
@@ -253,7 +292,8 @@ export function EditorWorkspace({
       <main className={`editor-layout ${panel ? 'has-panel' : ''}`}>
         <aside className="editor-tools" aria-label="Outils de création">
           <button type="button" onClick={() => imageInputRef.current?.click()}><ImageSquare size={21} /><span>Image</span></button>
-          <button type="button" onClick={() => canvasRef.current?.addText()}><TextT size={21} /><span>Texte</span></button>
+          <button type="button" onClick={() => addText()} className={panel === 'text' ? 'is-active' : ''}><TextT size={21} /><span>Texte</span></button>
+          <button type="button" onClick={() => togglePanel('shapes')} className={panel === 'shapes' ? 'is-active' : ''}><Shapes size={21} /><span>Formes</span></button>
           <button type="button" onClick={() => togglePanel('layers')} className={panel === 'layers' ? 'is-active' : ''}><StackSimple size={21} /><span>Calques</span></button>
           <button type="button" onClick={() => togglePanel('format')} className={panel === 'format' ? 'is-active' : ''}><Crop size={21} /><span>Format</span></button>
           <button type="button" onClick={() => togglePanel('filter')} className={panel === 'filter' ? 'is-active' : ''}><SlidersHorizontal size={21} /><span>Filtre</span></button>
@@ -264,18 +304,13 @@ export function EditorWorkspace({
         {panel && (
           <aside className="editor-inspector" aria-label="Réglages de l’éditeur">
             <div className="inspector-heading">
-              {panel === 'layers' ? <StackSimple size={20} /> : panel === 'format' ? <Crop size={20} /> : <SlidersHorizontal size={20} />}
-              <h2>{panel === 'layers' ? 'Calques' : panel === 'format' ? 'Format' : 'Filtre global'}</h2>
+              {panel === 'layers' ? <StackSimple size={20} /> : panel === 'image' ? <ImageSquare size={20} /> : panel === 'text' ? <TextT size={20} /> : panel === 'shapes' ? <Shapes size={20} /> : panel === 'format' ? <Crop size={20} /> : <SlidersHorizontal size={20} />}
+              <h2>{panel === 'layers' ? 'Calques' : panel === 'image' ? 'Image' : panel === 'text' ? 'Texte' : panel === 'shapes' ? 'Formes' : panel === 'format' ? 'Format' : 'Filtre global'}</h2>
               <button className="icon-button" onClick={() => setPanel(null)} aria-label="Fermer le panneau"><X size={16} /></button>
             </div>
 
             {panel === 'layers' && (
               <>
-                <div className="shape-actions">
-                  <span>Ajouter une forme</span>
-                  <div>{shapes.map((shape) => <button key={shape.kind} onClick={() => canvasRef.current?.addShape(shape.kind)}>{shape.label}</button>)}</div>
-                </div>
-
                 <div className="layer-list" aria-label="Liste des calques">
                   {layers.length ? layers.map((layer, index) => (
                     <div
@@ -286,6 +321,9 @@ export function EditorWorkspace({
                       onDragOver={(event) => event.preventDefault()}
                       onDrop={(event) => dropLayer(event, index)}
                     >
+                      {layer.kind !== 'filter' && (
+                        <button type="button" className="layer-delete" onClick={() => canvasRef.current?.removeLayer(layer.id)} aria-label={`Supprimer ${layer.name}`}><Trash size={14} /></button>
+                      )}
                       <button className="layer-select" type="button" onClick={() => canvasRef.current?.selectLayer(layer.id)}>
                         {layer.kind === 'text' ? <TextT size={16} /> : layer.kind === 'image' ? <ImageSquare size={16} /> : layer.kind === 'filter' ? <SlidersHorizontal size={16} /> : <Shapes size={16} />}
                         <span><strong>{layer.name}</strong><small>{layer.kind === 'filter' ? 'Effet global' : 'Glissez pour réordonner'}</small></span>
@@ -300,14 +338,14 @@ export function EditorWorkspace({
                   )) : <p className="inspector-hint">Ajoutez une image, un texte ou une forme.</p>}
                 </div>
 
-                {selectedLayer && selectedKind !== 'filter' && (
+                {selectedLayer && panelAllowsInlineLayerDetails(panel) && (
                   <section className="inspector-section">
                     <div className="layers-heading">
                       <button type="button" className="inspector-delete" onClick={() => canvasRef.current?.removeActiveLayer()} aria-label="Supprimer le calque"><Trash size={16} /></button>
                       <h3>{selectedLayer.name}</h3>
                     </div>
 
-                    {selectedKind === 'text' && (
+                    {selectedLayer.kind === 'text' && (
                       <div className="inspector-fields">
                         <label><span>Police</span><select value={selectedLayer.fontFamily ?? 'Arial'} onChange={(event) => updateTextStyle({ fontFamily: event.target.value })}>{fonts.map((font) => <option key={font}>{font}</option>)}</select></label>
                         <div className="field-pair">
@@ -331,7 +369,7 @@ export function EditorWorkspace({
                       </div>
                     )}
 
-                    {selectedKind === 'shape' && (
+                    {selectedLayer.kind === 'shape' && (
                       <div className="inspector-fields">
                         <label className="color-field"><span>Couleur</span><input type="color" value={selectedLayer.fill ?? '#e76b4d'} onChange={(event) => updateFill(event.target.value)} /></label>
                         <div className="field-pair">
@@ -360,6 +398,76 @@ export function EditorWorkspace({
               </>
             )}
 
+            {panel === 'image' && selectedLayer?.kind === 'image' && (
+              <div className="image-crop-actions">
+                <p className="inspector-hint">Remplissez ou ajustez l’image, puis déplacez-la directement sur le canvas pour choisir le cadrage.</p>
+                <div>
+                  <button onClick={() => canvasRef.current?.cropActiveImage()}><Crop size={15} /> Remplir</button>
+                  <button onClick={() => canvasRef.current?.containActiveImage()}><ArrowsIn size={15} /> Ajuster</button>
+                  <button onClick={() => canvasRef.current?.centerActiveImage()}>Centrer</button>
+                </div>
+                <div>
+                  <button onClick={() => canvasRef.current?.scaleActiveImage(0.9)}><Minus size={15} /> Image</button>
+                  <button onClick={() => canvasRef.current?.scaleActiveImage(1.1)}><Plus size={15} /> Image</button>
+                </div>
+              </div>
+            )}
+
+            {panel === 'text' && (
+              <>
+                <div className="text-preset-grid">
+                  {textPresets.map((preset) => (
+                    <button key={preset.id} type="button" onClick={() => addText(preset.id)}>
+                      <span className={`text-preset-sample is-${preset.id}`}>{preset.sample}</span>
+                      <strong>{preset.label}</strong>
+                    </button>
+                  ))}
+                </div>
+                {selectedLayer?.kind === 'text' ? (
+                  <div className="inspector-fields text-properties">
+                    <label><span>Police</span><select value={selectedLayer.fontFamily ?? 'Arial'} onChange={(event) => updateTextStyle({ fontFamily: event.target.value })}>{fonts.map((font) => <option key={font}>{font}</option>)}</select></label>
+                    <div className="field-pair">
+                      <label><span>Taille</span><input type="number" min="8" max="500" value={Math.round(selectedLayer.fontSize ?? 32)} onChange={(event) => updateTextStyle({ fontSize: Number(event.target.value) || 32 })} /></label>
+                      <label className="color-field"><span>Couleur</span><input type="color" value={selectedLayer.fill ?? '#1f1d1b'} onChange={(event) => updateTextStyle({ fill: event.target.value })} /></label>
+                    </div>
+                    <div className="style-actions" aria-label="Style du texte">
+                      <button className={selectedLayer.fontWeight === 'bold' ? 'is-active' : ''} onClick={() => updateTextStyle({ fontWeight: selectedLayer.fontWeight === 'bold' ? 'normal' : 'bold' })}>G</button>
+                      <button className={selectedLayer.fontStyle === 'italic' ? 'is-active' : ''} onClick={() => updateTextStyle({ fontStyle: selectedLayer.fontStyle === 'italic' ? 'normal' : 'italic' })}>I</button>
+                      <button className={selectedLayer.underline ? 'is-active' : ''} onClick={() => updateTextStyle({ underline: !selectedLayer.underline })}>S</button>
+                    </div>
+                    <label><span>Alignement</span><select value={selectedLayer.textAlign ?? 'center'} onChange={(event) => updateTextStyle({ textAlign: event.target.value })}><option value="left">Gauche</option><option value="center">Centré</option><option value="right">Droite</option><option value="justify">Justifié</option></select></label>
+                    <div className="field-pair">
+                      <label><span>Interligne</span><input type="number" min="0.5" max="3" step="0.05" value={Number((selectedLayer.lineHeight ?? 1.16).toFixed(2))} onChange={(event) => updateTextStyle({ lineHeight: Number(event.target.value) || 1.16 })} /></label>
+                      <label><span>Espacement</span><input type="number" min="-200" max="1000" step="10" value={Math.round(selectedLayer.charSpacing ?? 0)} onChange={(event) => updateTextStyle({ charSpacing: Number(event.target.value) || 0 })} /></label>
+                    </div>
+                    <div className="field-pair">
+                      <label><span>Contour</span><input type="number" min="0" max="40" value={Math.round(selectedLayer.strokeWidth ?? 0)} onChange={(event) => updateTextStyle({ stroke: selectedLayer.stroke ?? '#000000', strokeWidth: Number(event.target.value) || 0 })} /></label>
+                      <label className="color-field"><span>Couleur contour</span><input type="color" value={selectedLayer.stroke ?? '#000000'} onChange={(event) => updateTextStyle({ stroke: event.target.value })} /></label>
+                    </div>
+                    <label><span>Opacité</span><input type="range" min="0" max="100" value={Math.round((selectedLayer.opacity ?? 1) * 100)} onChange={(event) => updateTextStyle({ opacity: Number(event.target.value) / 100 })} /></label>
+                  </div>
+                ) : <p className="inspector-hint">Choisissez un style pour ajouter un texte centré, ou sélectionnez un texte existant.</p>}
+              </>
+            )}
+
+            {panel === 'shapes' && (
+              <>
+                <div className="shape-actions">
+                  <span>Ajouter une forme</span>
+                  <div>{shapes.map((shape) => <button key={shape.kind} onClick={() => canvasRef.current?.addShape(shape.kind)}>{shape.label}</button>)}</div>
+                </div>
+                {selectedLayer?.kind === 'shape' && (
+                  <div className="inspector-fields">
+                    <label className="color-field"><span>Couleur</span><input type="color" value={selectedLayer.fill ?? '#e76b4d'} onChange={(event) => updateFill(event.target.value)} /></label>
+                    <div className="field-pair">
+                      <label><span>Rotation</span><input type="number" min="-360" max="360" value={Math.round(selectedLayer.angle ?? 0)} onChange={(event) => updateObjectStyle({ angle: Number(event.target.value) || 0 })} /></label>
+                      <label><span>Opacité %</span><input type="number" min="0" max="100" value={Math.round((selectedLayer.opacity ?? 1) * 100)} onChange={(event) => updateObjectStyle({ opacity: Math.max(0, Math.min(1, Number(event.target.value) / 100)) })} /></label>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
             {panel === 'format' && (
               <div className="format-list">
                 <p className="inspector-hint">Le format change le cadre du projet sans étirer les calques.</p>
@@ -373,15 +481,24 @@ export function EditorWorkspace({
             )}
 
             {panel === 'filter' && (
-              <div className="filter-actions">
-                <p className="inspector-hint">Le filtre est enregistré comme un calque global au-dessus de la composition.</p>
-                {([
-                  ['none', 'Aucun filtre'],
-                  ['grayscale', 'Monochrome'],
-                  ['sepia', 'Sépia'],
-                  ['brightness', 'Lumière'],
-                  ['contrast', 'Contraste'],
-                ] as [ImageFilter, string][]).map(([filter, label]) => <button key={filter} onClick={() => canvasRef.current?.setGlobalFilter(filter)}>{label}</button>)}
+              <div className="filter-panel">
+                <p className="inspector-hint">Le filtre couvre toujours toute la composition et reste enregistré comme calque global.</p>
+                <div className="filter-card-grid">
+                  {filterOptions.map((filter) => (
+                    <button key={filter.id} type="button" className={activeFilter === filter.id ? 'is-active' : ''} onClick={() => applyGlobalFilter(filter.id)}>
+                      <span className="filter-preview">
+                        {(draft.renderedImageUrl ?? draft.image?.url)
+                          ? <img src={draft.renderedImageUrl ?? draft.image?.url} alt="" style={{ filter: filterPreviewCss(filter.id) }} />
+                          : <span className="filter-preview-placeholder" style={{ filter: filterPreviewCss(filter.id) }} />}
+                      </span>
+                      <strong>{filter.label}</strong>
+                    </button>
+                  ))}
+                </div>
+                <label className="filter-intensity">
+                  <span><strong>Intensité</strong><output>{filterIntensity}%</output></span>
+                  <input type="range" min="0" max="100" step="1" value={filterIntensity} disabled={activeFilter === 'none'} onChange={(event) => changeFilterIntensity(Number(event.target.value))} />
+                </label>
               </div>
             )}
           </aside>
@@ -399,7 +516,14 @@ export function EditorWorkspace({
           >
             <div className="canvas-space">
               <div ref={canvasWrapRef} className="canvas-wrap" style={{ aspectRatio: `${draft.format.width} / ${draft.format.height}`, width: `${canvasDisplayWidth}px` }}>
-                <FabricCanvas ref={canvasRef} project={project} onChange={updateCanvas} onLayersChange={setLayers} onSelectionChange={setSelectedLayer} />
+                <FabricCanvas
+                  ref={canvasRef}
+                  project={project}
+                  onChange={updateCanvas}
+                  onGlobalFilterChange={(filter, intensity) => { setActiveFilter(filter); setFilterIntensity(intensity) }}
+                  onLayersChange={setLayers}
+                  onSelectionChange={selectLayer}
+                />
               </div>
             </div>
           </div>
@@ -423,4 +547,16 @@ export function EditorWorkspace({
       )}
     </div>
   )
+}
+
+function filterPreviewCss(filter: ImageFilter) {
+  if (filter === 'grayscale') return 'grayscale(1)'
+  if (filter === 'sepia') return 'sepia(0.82)'
+  if (filter === 'brightness') return 'brightness(1.32)'
+  if (filter === 'contrast') return 'contrast(1.4)'
+  return 'none'
+}
+
+function panelAllowsInlineLayerDetails(panel: Panel) {
+  return panel !== 'layers'
 }
