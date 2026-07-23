@@ -1,4 +1,5 @@
-import { FolderOpen, ImageSquare, Plus, Trash } from '@phosphor-icons/react'
+import { DotsThree, DownloadSimple, FolderOpen, ImageSquare, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
+import { useState, type FormEvent } from 'react'
 import { toast } from 'react-hot-toast'
 import { AccountMenu } from '../components/AccountMenu'
 import { Brand } from '../components/Brand'
@@ -10,17 +11,21 @@ export function Dashboard({
   user,
   onLogout,
   projects,
-  onOpenProject,
   onOpenProjectDialog,
+  onRename,
   onRequestDelete,
 }: {
   user: User
   onLogout: () => Promise<void>
   projects: ProjectDraft[]
-  onOpenProject: (project: ProjectDraft) => void
   onOpenProjectDialog: (mode: ProjectDialogMode) => void
+  onRename: (project: ProjectDraft, name: string) => Promise<void>
   onRequestDelete: (project: ProjectDraft) => void
 }) {
+  const [renamingProject, setRenamingProject] = useState<ProjectDraft | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [isRenaming, setIsRenaming] = useState(false)
+
   async function handleLogout() {
     try {
       await onLogout()
@@ -30,17 +35,53 @@ export function Dashboard({
     }
   }
 
+  function startRename(project: ProjectDraft) {
+    setRenamingProject(project)
+    setRenameValue(project.name)
+  }
+
+  async function renameProject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!renamingProject || !renameValue.trim()) return
+    setIsRenaming(true)
+    try {
+      await onRename(renamingProject, renameValue.trim().slice(0, 60))
+      setRenamingProject(null)
+      toast.success('Projet renommé.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Impossible de renommer ce projet.')
+    } finally {
+      setIsRenaming(false)
+    }
+  }
+
+  async function downloadProject(project: ProjectDraft) {
+    if (!project.renderedImageUrl) return toast.error('Enregistrez d’abord le projet pour générer son PNG.')
+    try {
+      const response = await fetch(project.renderedImageUrl, { credentials: 'include' })
+      if (!response.ok) throw new Error()
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${project.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'postframe'}.png`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      toast.error('Impossible de télécharger ce PNG.')
+    }
+  }
+
   return (
     <div className="dashboard-shell">
       <header className="topbar dashboard-topbar">
         <Brand />
-        <nav aria-label="Navigation principale"><a className="nav-link is-current" href="#projects">Mes projets</a></nav>
+        <nav aria-label="Navigation principale"><a className="nav-link is-current" href="#gallery">Ma galerie</a></nav>
         <div className="account-area"><AccountMenu user={user} onLogout={handleLogout} /></div>
       </header>
-      <main className="dashboard-main" id="projects">
+      <main className="dashboard-main" id="gallery">
         <div className="library-heading">
           <div>
-            <p className="section-label">Votre bibliothèque</p>
+            <p className="section-label">Votre galerie</p>
             <h1>Bonjour, {user.first_name}.</h1>
             <p>Vos images, vos projets et les versions à reprendre.</p>
           </div>
@@ -49,8 +90,8 @@ export function Dashboard({
             <button className="primary-button" type="button" onClick={() => onOpenProjectDialog('create')}><Plus size={19} weight="bold" />Nouveau projet</button>
           </div>
         </div>
-        <section className="project-section" aria-labelledby="projects-title">
-          <div className="project-section-heading"><h2 id="projects-title">Mes projets</h2><span>{projects.length} projet{projects.length > 1 ? 's' : ''}</span></div>
+        <section className="project-section" aria-labelledby="gallery-title">
+          <div className="project-section-heading"><h2 id="gallery-title">Ma galerie</h2><span>{projects.length} projet{projects.length > 1 ? 's' : ''}</span></div>
           {projects.length === 0 ? (
             <div className="empty-library">
               <span className="empty-icon" aria-hidden="true"><FolderOpen size={27} /></span>
@@ -65,19 +106,40 @@ export function Dashboard({
             <div className="project-grid">
               {projects.map((project) => (
                 <article key={project.id} className="project-card">
-                  <button type="button" className="project-card-main" onClick={() => onOpenProject(project)} aria-label={`Ouvrir ${project.name}`}>
+                  <a className="project-card-main" href={`/projects/${encodeURIComponent(project.id)}`} aria-label={`Ouvrir ${project.name}`}>
                     <span className="project-card-preview">
-                    {project.image && <img src={project.image.url} alt="" />}
+                    {(project.renderedImageUrl ?? project.image?.url) && <img src={project.renderedImageUrl ?? project.image?.url} alt="" />}
                     </span>
                     <span className="project-card-copy"><strong>{project.name}</strong><small>{project.format.width} × {project.format.height} px</small></span>
-                  </button>
-                  <button type="button" className="project-delete-button" onClick={() => onRequestDelete(project)} aria-label={`Supprimer ${project.name}`} title="Supprimer le projet"><Trash size={17} /></button>
+                  </a>
+                  <details className="project-card-menu">
+                    <summary aria-label={`Actions pour ${project.name}`}><DotsThree size={19} weight="bold" /></summary>
+                    <div>
+                      <button type="button" onClick={() => startRename(project)}><PencilSimple size={16} />Renommer</button>
+                      <button type="button" onClick={() => void downloadProject(project)} disabled={!project.renderedImageUrl}><DownloadSimple size={16} />Télécharger</button>
+                      <button type="button" className="is-danger" onClick={() => onRequestDelete(project)}><Trash size={16} />Supprimer</button>
+                    </div>
+                  </details>
                 </article>
               ))}
             </div>
           )}
         </section>
       </main>
+      {renamingProject && (
+        <div className="rename-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenamingProject(null) }}>
+          <form className="rename-dialog" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={(event) => void renameProject(event)}>
+            <button type="button" className="icon-button rename-dialog-close" onClick={() => setRenamingProject(null)} aria-label="Fermer"><X size={17} /></button>
+            <p className="section-label">Nom du projet</p>
+            <h2 id="rename-title">Renommer</h2>
+            <label><span>Nouveau nom</span><input autoFocus maxLength={60} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} /></label>
+            <div>
+              <button type="button" className="text-button" onClick={() => setRenamingProject(null)}>Annuler</button>
+              <button type="submit" className="primary-button" disabled={isRenaming || !renameValue.trim()}>{isRenaming ? 'Enregistrement…' : 'Enregistrer'}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

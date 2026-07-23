@@ -102,12 +102,16 @@ export function logout(): Promise<void> {
 }
 
 type ApiProject = {
-  id: number
+  id: string
   name: string
   format: ProjectFormat
   background_color: string | null
   content: Record<string, unknown>
   image: {
+    filename: string
+    url: string
+  } | null
+  rendered_image: {
     filename: string
     url: string
   } | null
@@ -124,6 +128,7 @@ function projectPayload(project: Omit<ProjectDraft, 'id'>) {
   if (project.background) data.set('project[background_color]', project.background)
   if (project.content) data.set('project[content_json]', JSON.stringify(project.content))
   if (project.image?.file) data.set('project[image]', project.image.file)
+  if (project.renderedImage) data.set('project[rendered_image]', project.renderedImage)
   return data
 }
 
@@ -135,12 +140,18 @@ function projectFromApi(project: ApiProject): ProjectDraft {
     background: project.background_color ?? undefined,
     content: project.content,
     image: project.image ? { name: project.image.filename, url: project.image.url } : undefined,
+    renderedImageUrl: project.rendered_image?.url,
   }
 }
 
 export async function getProjects(): Promise<ProjectDraft[]> {
   const payload = await request<{ projects: ApiProject[] }>('/api/v1/projects')
   return payload.projects.map(projectFromApi)
+}
+
+export async function getProject(id: string): Promise<ProjectDraft> {
+  const payload = await request<{ project: ApiProject }>(`/api/v1/projects/${id}`)
+  return projectFromApi(payload.project)
 }
 
 export async function createProject(project: Omit<ProjectDraft, 'id'>): Promise<ProjectDraft> {

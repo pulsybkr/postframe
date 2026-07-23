@@ -22,7 +22,7 @@ export function PublicHome({ onOpenAuth }: { onOpenAuth: (mode: AuthMode) => voi
             <button className="primary-button" type="button" onClick={() => onOpenAuth('register')}>
               Créer un projet <ArrowRight size={19} weight="bold" />
             </button>
-            <button className="text-action" type="button" onClick={() => onOpenAuth('login')}>Ouvrir ma bibliothèque</button>
+            <button className="text-action" type="button" onClick={() => onOpenAuth('login')}>Ouvrir ma galerie</button>
           </div>
         </section>
         <section className="studio-feature" aria-label="Aperçu de l’univers Postframe">

@@ -18,6 +18,8 @@ export type ProjectDraft = {
     url: string
     file?: File
   }
+  renderedImage?: Blob
+  renderedImageUrl?: string
   content?: Record<string, unknown>
 }
 

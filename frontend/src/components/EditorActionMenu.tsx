@@ -76,7 +76,7 @@ export function EditorActionMenu({ onExport, onQuit, onSave }: EditorActionMenuP
           <div className="editor-menu-separator" role="separator" />
           <button type="button" role="menuitem" className="editor-quit-action" onClick={() => { onQuit(); setIsOpen(false) }}>
             <SignOut size={18} weight="regular" />
-            <span><strong>Quitter l’éditeur</strong><small>Revenir à votre bibliothèque</small></span>
+            <span><strong>Quitter l’éditeur</strong><small>Revenir à votre galerie</small></span>
           </button>
         </div>
       )}

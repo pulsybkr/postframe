@@ -4,7 +4,7 @@ module Api
       before_action :set_project, only: %i[show update destroy]
 
       def index
-        render json: { projects: Current.user.projects.with_attached_image.order(updated_at: :desc).map { |project| project_payload(project) } }
+        render json: { projects: Current.user.projects.with_attached_image.with_attached_rendered_image.order(updated_at: :desc).map { |project| project_payload(project) } }
       end
 
       def show
@@ -42,7 +42,7 @@ module Api
 
       private
         def set_project
-          @project = Current.user.projects.with_attached_image.find(params[:id])
+          @project = Current.user.projects.with_attached_image.with_attached_rendered_image.find_by!(public_id: params[:id])
         end
 
         def project_attributes
@@ -50,6 +50,9 @@ module Api
             :name,
             :background_color,
             :content_json,
+            :image,
+            :rendered_image,
+            :remove_image,
             content: {},
             format: %i[id label description width height]
           )
@@ -81,6 +84,7 @@ module Api
 
         def attach_image(project)
           project.image.attach(params.dig(:project, :image)) if params.dig(:project, :image).present?
+          project.rendered_image.attach(params.dig(:project, :rendered_image)) if params.dig(:project, :rendered_image).present?
         end
 
         def remove_image?
@@ -89,7 +93,7 @@ module Api
 
         def project_payload(project)
           {
-            id: project.id,
+            id: project.public_id,
             name: project.name,
             format: {
               id: project.format_key,
@@ -101,6 +105,7 @@ module Api
             background_color: project.background_color,
             content: project.content,
             image: image_payload(project),
+            rendered_image: rendered_image_payload(project),
             created_at: project.created_at.iso8601,
             updated_at: project.updated_at.iso8601
           }
@@ -118,6 +123,16 @@ module Api
               port: request.optional_port,
               protocol: request.protocol
             )
+          }
+        end
+
+        def rendered_image_payload(project)
+          return unless project.rendered_image.attached?
+
+          {
+            filename: project.rendered_image.filename.to_s,
+            content_type: project.rendered_image.content_type,
+            url: rails_blob_url(project.rendered_image, host: request.host, port: request.optional_port, protocol: request.protocol)
           }
         end
     end
