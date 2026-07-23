@@ -1,5 +1,5 @@
 import { Trash, X } from '@phosphor-icons/react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ProjectDraft } from '../lib/projects'
 
 export function DeleteProjectDialog({
@@ -9,14 +9,26 @@ export function DeleteProjectDialog({
 }: {
   project: ProjectDraft
   onClose: () => void
-  onConfirm: () => void
+  onConfirm: () => Promise<void>
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
     if (dialog && !dialog.open) dialog.showModal()
   }, [])
+
+  async function handleConfirm() {
+    setIsDeleting(true)
+    try {
+      await onConfirm()
+    } catch {
+      // The parent displays the API error in a toast and keeps the dialog open.
+    } finally {
+      setIsDeleting(false)
+    }
+  }
 
   return (
     <dialog className="delete-project-dialog" ref={dialogRef} onCancel={onClose} onClose={onClose} aria-labelledby="delete-project-title">
@@ -25,8 +37,8 @@ export function DeleteProjectDialog({
       <h2 id="delete-project-title">Supprimer ce projet ?</h2>
       <p><strong>{project.name}</strong> sera retiré de votre bibliothèque. Cette action ne peut pas être annulée.</p>
       <div className="delete-dialog-actions">
-        <button type="button" className="text-button" onClick={onClose}>Annuler</button>
-        <button type="button" className="danger-button" onClick={onConfirm}>Supprimer le projet</button>
+        <button type="button" className="text-button" onClick={onClose} disabled={isDeleting}>Annuler</button>
+        <button type="button" className="danger-button" onClick={() => void handleConfirm()} disabled={isDeleting}>{isDeleting ? 'Suppression…' : 'Supprimer le projet'}</button>
       </div>
     </dialog>
   )

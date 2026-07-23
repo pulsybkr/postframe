@@ -4,12 +4,13 @@ import { useEffect, useId, useRef, useState } from 'react'
 type EditorActionMenuProps = {
   onExport: () => Promise<void>
   onQuit: () => void
-  onSave: () => void
+  onSave: () => Promise<void>
 }
 
 export function EditorActionMenu({ onExport, onQuit, onSave }: EditorActionMenuProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const menuId = useId()
 
@@ -40,6 +41,16 @@ export function EditorActionMenu({ onExport, onQuit, onSave }: EditorActionMenuP
     }
   }
 
+  async function handleSave() {
+    setIsSaving(true)
+    try {
+      await onSave()
+      setIsOpen(false)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   return (
     <div className="editor-actions" ref={menuRef}>
       <button
@@ -54,11 +65,11 @@ export function EditorActionMenu({ onExport, onQuit, onSave }: EditorActionMenuP
       </button>
       {isOpen && (
         <div className="editor-actions-menu" id={menuId} role="menu" aria-label="Actions du projet">
-          <button type="button" role="menuitem" onClick={() => { onSave(); setIsOpen(false) }}>
-            <FloppyDisk size={18} weight="regular" />
-            <span><strong>Enregistrer le projet</strong><small>Conserver vos modifications</small></span>
+          <button type="button" role="menuitem" disabled={isSaving || isExporting} onClick={() => void handleSave()}>
+            {isSaving ? <SpinnerGap className="editor-action-spinner" size={18} /> : <FloppyDisk size={18} weight="regular" />}
+            <span><strong>Enregistrer le projet</strong><small>{isSaving ? 'enregistrement en cours' : 'Conserver vos modifications'}</small></span>
           </button>
-          <button type="button" role="menuitem" disabled={isExporting} onClick={() => void handleExport()}>
+          <button type="button" role="menuitem" disabled={isExporting || isSaving} onClick={() => void handleExport()}>
             {isExporting ? <SpinnerGap className="editor-action-spinner" size={18} /> : <DownloadSimple size={18} weight="regular" />}
             <span><strong>Exporter l’image</strong><small>PNG, {isExporting ? 'préparation en cours' : 'prêt à télécharger'}</small></span>
           </button>

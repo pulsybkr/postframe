@@ -5,7 +5,15 @@ import { AuthDialog, type AuthMode } from './components/AuthDialog'
 import { Brand } from './components/Brand'
 import { DeleteProjectDialog } from './components/DeleteProjectDialog'
 import { ProjectDialog, type ProjectDialogMode } from './components/ProjectDialog'
-import { getCurrentUser, logout, type User } from './lib/api'
+import {
+  createProject,
+  deleteProject as deleteRemoteProject,
+  getCurrentUser,
+  getProjects,
+  logout,
+  updateProject,
+  type User,
+} from './lib/api'
 import type { ProjectDraft } from './lib/projects'
 import { Dashboard } from './pages/Dashboard'
 import { EditorWorkspace } from './pages/EditorWorkspace'
@@ -33,7 +41,9 @@ function App() {
   useEffect(() => {
     async function restoreSession() {
       try {
-        setUser(await getCurrentUser())
+        const sessionUser = await getCurrentUser()
+        setUser(sessionUser)
+        if (sessionUser) setProjects(await getProjects())
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Impossible de charger votre session.')
       } finally {
@@ -47,15 +57,28 @@ function App() {
   async function handleLogout() {
     await logout()
     setUser(null)
+    setProjects([])
     setActiveProject(null)
   }
 
-  function deleteProject() {
+  async function deleteProject() {
     if (!projectPendingDeletion) return
-    const deletedProject = projectPendingDeletion
-    setProjects((currentProjects) => currentProjects.filter((project) => project.id !== deletedProject.id))
-    setProjectPendingDeletion(null)
-    toast.success('Projet supprimé.')
+    try {
+      const deletedProject = projectPendingDeletion
+      await deleteRemoteProject(deletedProject.id)
+      setProjects((currentProjects) => currentProjects.filter((project) => project.id !== deletedProject.id))
+      setProjectPendingDeletion(null)
+      toast.success('Projet supprimé.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Impossible de supprimer ce projet.')
+      throw error
+    }
+  }
+
+  async function saveProject(project: ProjectDraft) {
+    const savedProject = await updateProject(project)
+    setProjects((currentProjects) => currentProjects.map((currentProject) => currentProject.id === savedProject.id ? savedProject : currentProject))
+    setActiveProject(savedProject)
   }
 
   if (loading) return <LoadingScreen />
@@ -63,7 +86,7 @@ function App() {
   return (
     <>
       {user && activeProject ? (
-        <EditorWorkspace project={activeProject} onBack={() => setActiveProject(null)} />
+        <EditorWorkspace project={activeProject} onBack={() => setActiveProject(null)} onSave={saveProject} />
       ) : user ? (
         <Dashboard
           user={user}
@@ -85,6 +108,9 @@ function App() {
           onAuthenticated={(authenticatedUser) => {
             setUser(authenticatedUser)
             setAuthMode(null)
+            void getProjects().then(setProjects).catch((error: unknown) => {
+              toast.error(error instanceof Error ? error.message : 'Impossible de charger vos projets.')
+            })
           }}
         />
       )}
@@ -94,9 +120,10 @@ function App() {
           mode={projectDialogMode}
           onClose={() => setProjectDialogMode(null)}
           onModeChange={setProjectDialogMode}
-          onCreate={(project) => {
-            setProjects((currentProjects) => [project, ...currentProjects])
-            setActiveProject(project)
+          onCreate={async (project) => {
+            const savedProject = await createProject(project)
+            setProjects((currentProjects) => [savedProject, ...currentProjects])
+            setActiveProject(savedProject)
             setProjectDialogMode(null)
             toast.success('Projet créé. Vous pouvez commencer à composer.')
           }}

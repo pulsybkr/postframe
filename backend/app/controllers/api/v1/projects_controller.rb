@@ -54,16 +54,17 @@ module Api
           )
           format = attributes.require(:format)
 
-          {
+          project = {
             name: attributes[:name],
-            background_color: attributes[:background_color],
-            content: attributes[:content],
             format_key: format[:id],
             format_label: format[:label],
             format_description: format[:description],
             canvas_width: format[:width],
             canvas_height: format[:height]
           }
+          project[:background_color] = attributes[:background_color] if attributes.key?(:background_color)
+          project[:content] = attributes[:content] if attributes.key?(:content)
+          project
         end
 
         def attach_image(project)

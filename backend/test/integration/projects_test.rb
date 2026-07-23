@@ -67,7 +67,6 @@ class ProjectsTest < ActionDispatch::IntegrationTest
       {
         name: name,
         background_color: background_color,
-        content: { layers: [] },
         format: {
           id: "landscape",
           label: "Paysage",

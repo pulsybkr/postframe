@@ -12,10 +12,11 @@ export type ProjectDraft = {
   id: string
   name: string
   format: ProjectFormat
-  background?: '#ffffff'
+  background?: string
   image?: {
     name: string
     url: string
+    file?: File
   }
 }
 
@@ -38,8 +39,4 @@ export function deriveProjectName(fileName: string) {
   if (!baseName) return 'Nouveau projet'
   if (baseName.length <= maximumProjectNameLength) return baseName
   return `${baseName.slice(0, maximumProjectNameLength - 1).trimEnd()}…`
-}
-
-export function createProjectId() {
-  return crypto.randomUUID()
 }

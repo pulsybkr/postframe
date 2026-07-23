@@ -1,3 +1,5 @@
+import type { ProjectDraft, ProjectFormat } from './projects'
+
 export type User = {
   id: number
   first_name: string
@@ -30,7 +32,7 @@ const apiBase = import.meta.env.DEV
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  if (init.body) headers.set('Content-Type', 'application/json')
+  if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
 
   let response: Response
 
@@ -97,4 +99,63 @@ export async function login(input: { email: string; password: string }): Promise
 
 export function logout(): Promise<void> {
   return request<void>('/api/v1/session', { method: 'DELETE' })
+}
+
+type ApiProject = {
+  id: number
+  name: string
+  format: ProjectFormat
+  background_color: string | null
+  image: {
+    filename: string
+    url: string
+  } | null
+}
+
+function projectPayload(project: Omit<ProjectDraft, 'id'>) {
+  const data = new FormData()
+  data.set('project[name]', project.name)
+  data.set('project[format][id]', project.format.id)
+  data.set('project[format][label]', project.format.label)
+  data.set('project[format][description]', project.format.description)
+  data.set('project[format][width]', String(project.format.width))
+  data.set('project[format][height]', String(project.format.height))
+  if (project.background) data.set('project[background_color]', project.background)
+  if (project.image?.file) data.set('project[image]', project.image.file)
+  return data
+}
+
+function projectFromApi(project: ApiProject): ProjectDraft {
+  return {
+    id: String(project.id),
+    name: project.name,
+    format: project.format,
+    background: project.background_color ?? undefined,
+    image: project.image ? { name: project.image.filename, url: project.image.url } : undefined,
+  }
+}
+
+export async function getProjects(): Promise<ProjectDraft[]> {
+  const payload = await request<{ projects: ApiProject[] }>('/api/v1/projects')
+  return payload.projects.map(projectFromApi)
+}
+
+export async function createProject(project: Omit<ProjectDraft, 'id'>): Promise<ProjectDraft> {
+  const payload = await request<{ project: ApiProject }>('/api/v1/projects', {
+    method: 'POST',
+    body: projectPayload(project),
+  })
+  return projectFromApi(payload.project)
+}
+
+export async function updateProject(project: ProjectDraft): Promise<ProjectDraft> {
+  const payload = await request<{ project: ApiProject }>(`/api/v1/projects/${project.id}`, {
+    method: 'PATCH',
+    body: projectPayload(project),
+  })
+  return projectFromApi(payload.project)
+}
+
+export function deleteProject(id: string): Promise<void> {
+  return request<void>(`/api/v1/projects/${id}`, { method: 'DELETE' })
 }

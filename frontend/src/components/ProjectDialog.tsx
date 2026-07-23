@@ -1,7 +1,6 @@
 import { ArrowRight, ImageSquare, UploadSimple, X } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import {
-  createProjectId,
   deriveProjectName,
   projectFormats,
   type ProjectDraft,
@@ -33,7 +32,7 @@ export function ProjectDialog({
   mode: ProjectDialogMode
   onClose: () => void
   onModeChange: (mode: ProjectDialogMode) => void
-  onCreate: (project: ProjectDraft) => void
+  onCreate: (project: Omit<ProjectDraft, 'id'>) => Promise<void>
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -72,8 +71,7 @@ export function ProjectDialog({
 
     try {
       const dimensions = await readImageDimensions(imageUrl)
-      onCreate({
-        id: createProjectId(),
+      await onCreate({
         name: deriveProjectName(file.name),
         format: {
           id: 'custom',
@@ -82,11 +80,12 @@ export function ProjectDialog({
           width: dimensions.width,
           height: dimensions.height,
         },
-        image: { name: file.name, url: imageUrl },
+        image: { name: file.name, url: imageUrl, file },
       })
-    } catch {
       URL.revokeObjectURL(imageUrl)
-      setError('Cette image ne peut pas être lue. Choisissez un autre fichier.')
+    } catch (creationError) {
+      URL.revokeObjectURL(imageUrl)
+      setError(creationError instanceof Error ? creationError.message : 'Cette image ne peut pas être lue. Choisissez un autre fichier.')
       setImporting(false)
     }
   }
@@ -109,7 +108,7 @@ export function ProjectDialog({
     return projectFormats.find((format) => format.id === formatId) ?? null
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const trimmedName = name.trim()
     if (!trimmedName) {
@@ -119,13 +118,18 @@ export function ProjectDialog({
     const format = getSelectedFormat()
     if (!format) return
 
-    onCreate({
-      id: createProjectId(),
-      name: trimmedName.slice(0, 60),
-      format,
-      background: '#ffffff',
-      image: undefined,
-    })
+    setImporting(true)
+    try {
+      await onCreate({
+        name: trimmedName.slice(0, 60),
+        format,
+        background: '#ffffff',
+        image: undefined,
+      })
+    } catch (creationError) {
+      setError(creationError instanceof Error ? creationError.message : 'Impossible de créer ce projet.')
+      setImporting(false)
+    }
   }
 
   return (
@@ -162,7 +166,7 @@ export function ProjectDialog({
             <button type="button" className="text-button import-cancel" onClick={onClose} disabled={importing}>Annuler</button>
           </div>
         ) : (
-          <form className="project-form" onSubmit={handleSubmit}>
+          <form className="project-form" onSubmit={(event) => void handleSubmit(event)}>
             <fieldset className="format-fieldset">
               <legend>Format de départ</legend>
               <div className="format-picker">
@@ -191,8 +195,8 @@ export function ProjectDialog({
             <label className="project-name-field"><span>Nom du projet</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required /><small>Maximum 60 caractères</small></label>
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="project-dialog-actions">
-              <button type="button" className="text-button" onClick={onClose}>Annuler</button>
-              <button className="primary-button" type="submit">Commencer le projet <ArrowRight size={18} weight="bold" /></button>
+              <button type="button" className="text-button" onClick={onClose} disabled={importing}>Annuler</button>
+              <button className="primary-button" type="submit" disabled={importing}>{importing ? 'Création…' : 'Commencer le projet'} <ArrowRight size={18} weight="bold" /></button>
             </div>
           </form>
         )}

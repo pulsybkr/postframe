@@ -12,7 +12,7 @@ const tools = [
   { label: 'Fond', icon: Palette },
 ]
 
-export function EditorWorkspace({ project, onBack }: { project: ProjectDraft; onBack: () => void }) {
+export function EditorWorkspace({ project, onBack, onSave }: { project: ProjectDraft; onBack: () => void; onSave: (project: ProjectDraft) => Promise<void> }) {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(true)
   const [isExitDialogOpen, setIsExitDialogOpen] = useState(false)
 
@@ -20,9 +20,16 @@ export function EditorWorkspace({ project, onBack }: { project: ProjectDraft; on
     toast(`${label} sera disponible dans la prochaine étape de l’éditeur.`)
   }
 
-  function saveProject() {
-    setHasUnsavedChanges(false)
-    toast.success('Projet enregistré dans cette session.')
+  async function saveProject() {
+    try {
+      await onSave(project)
+      setHasUnsavedChanges(false)
+      toast.success('Projet enregistré.')
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Impossible d’enregistrer le projet.')
+      return false
+    }
   }
 
   function requestExit() {
@@ -38,8 +45,8 @@ export function EditorWorkspace({ project, onBack }: { project: ProjectDraft; on
     onBack()
   }
 
-  function saveAndLeave() {
-    saveProject()
+  async function saveAndLeave() {
+    if (!await saveProject()) return
     setIsExitDialogOpen(false)
     onBack()
   }
@@ -89,7 +96,7 @@ export function EditorWorkspace({ project, onBack }: { project: ProjectDraft; on
       <header className="editor-topbar">
         <button type="button" className="editor-back" onClick={requestExit}><ArrowLeft size={18} /> Bibliothèque</button>
         <div className="editor-project-name"><span>Projet</span><strong>{project.name}</strong></div>
-        <EditorActionMenu onSave={saveProject} onExport={exportImage} onQuit={requestExit} />
+        <EditorActionMenu onSave={async () => { await saveProject() }} onExport={exportImage} onQuit={requestExit} />
       </header>
       <main className="editor-layout">
         <aside className="editor-tools" aria-label="Outils de création">
