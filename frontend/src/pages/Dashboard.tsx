@@ -67,7 +67,7 @@ export function Dashboard({
                 <article key={project.id} className="project-card">
                   <button type="button" className="project-card-main" onClick={() => onOpenProject(project)} aria-label={`Ouvrir ${project.name}`}>
                     <span className="project-card-preview">
-                    {project.image && <img src={project.image.url} alt="" />}
+                    {(project.renderedImageUrl ?? project.image?.url) && <img src={project.renderedImageUrl ?? project.image?.url} alt="" />}
                     </span>
                     <span className="project-card-copy"><strong>{project.name}</strong><small>{project.format.width} × {project.format.height} px</small></span>
                   </button>

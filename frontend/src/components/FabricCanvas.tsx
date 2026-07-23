@@ -1,9 +1,10 @@
-import { Canvas, FabricImage, IText, Rect, filters, type FabricObject } from 'fabric'
+import { Canvas, Circle, FabricImage, IText, Rect, Triangle, filters, type FabricObject } from 'fabric'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import type { ProjectDraft } from '../lib/projects'
 
 export type ImageFilter = 'none' | 'grayscale' | 'sepia' | 'brightness'
-export type LayerKind = 'image' | 'text' | 'shape'
+export type LayerKind = 'image' | 'text' | 'shape' | 'filter'
+export type ShapeKind = 'rectangle' | 'circle' | 'triangle'
 
 export type CanvasLayer = {
   id: string
@@ -15,21 +16,31 @@ export type SelectedLayer = CanvasLayer & {
   fill?: string
   fontFamily?: string
   fontSize?: number
+  fontWeight?: string
+  fontStyle?: string
+  underline?: boolean
+  textAlign?: string
+  lineHeight?: number
+  charSpacing?: number
 }
 
 export type FabricCanvasHandle = {
   addImage: (file: File) => Promise<void>
-  addShape: () => void
+  addShape: (shape?: ShapeKind) => void
   addText: () => void
   exportPng: () => string | null
   getLayers: () => CanvasLayer[]
   moveActiveLayer: (direction: 'forward' | 'backward') => void
+  reorderLayer: (id: string, targetDisplayIndex: number) => void
   removeActiveLayer: () => void
   selectLayer: (id: string) => void
   setActiveFill: (color: string) => void
-  setActiveTextStyle: (style: { fontFamily?: string; fontSize?: number; fill?: string }) => void
+  setActiveTextStyle: (style: { fontFamily?: string; fontSize?: number; fill?: string; fontWeight?: string; fontStyle?: string; underline?: boolean; textAlign?: string; lineHeight?: number; charSpacing?: number }) => void
   setBackground: (color: string) => void
   setFilter: (filter: ImageFilter) => void
+  setGlobalFilter: (filter: ImageFilter) => void
+  cropActiveImage: () => void
+  setFormat: (format: ProjectDraft['format']) => void
 }
 
 type FabricCanvasProps = {
@@ -91,6 +102,7 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
     canvas.on('object:added', registerChanges)
     canvas.on('object:modified', registerChanges)
     canvas.on('object:removed', registerChanges)
+    canvas.on('text:changed', registerChanges)
     canvas.on('selection:created', emitSelection)
     canvas.on('selection:updated', emitSelection)
     canvas.on('selection:cleared', emitSelection)
@@ -128,6 +140,7 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.off('object:added', registerChanges)
       canvas.off('object:modified', registerChanges)
       canvas.off('object:removed', registerChanges)
+      canvas.off('text:changed', registerChanges)
       canvas.off('selection:created', emitSelection)
       canvas.off('selection:updated', emitSelection)
       canvas.off('selection:cleared', emitSelection)
@@ -150,11 +163,13 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
-    addShape() {
+    addShape(shapeKind = 'rectangle') {
       const canvas = canvasRef.current
       if (!canvas) return
-      const shape = new Rect({ fill: '#e76b4d', height: canvas.height! * 0.18, left: canvas.width! * 0.41, rx: 18, ry: 18, top: canvas.height! * 0.41, width: canvas.width! * 0.18 })
-      nameObject(shape, 'shape', 'Rectangle')
+      const size = canvas.width! * 0.18
+      const options = { fill: '#e76b4d', height: size, left: canvas.width! * 0.41, top: canvas.height! * 0.41, width: size }
+      const shape = shapeKind === 'circle' ? new Circle({ ...options, radius: size / 2 }) : shapeKind === 'triangle' ? new Triangle({ ...options }) : new Rect({ ...options, rx: 18, ry: 18 })
+      nameObject(shape, 'shape', shapeKind === 'circle' ? 'Cercle' : shapeKind === 'triangle' ? 'Triangle' : 'Rectangle')
       canvas.add(shape)
       canvas.setActiveObject(shape)
       canvas.requestRenderAll()
@@ -182,6 +197,14 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       if (!canvas || !active) throw new Error('Sélectionnez un calque à déplacer.')
       if (direction === 'forward') canvas.bringObjectForward(active)
       else canvas.sendObjectBackwards(active)
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    reorderLayer(id, targetDisplayIndex) {
+      const canvas = canvasRef.current
+      const object = canvas?.getObjects().find((item) => objectMeta(item).postframeId === id)
+      if (!canvas || !object) return
+      canvas.moveObjectTo(object, Math.max(0, canvas.getObjects().length - 1 - targetDisplayIndex))
       canvas.requestRenderAll()
       emitChange()
     },
@@ -234,6 +257,39 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
+    setGlobalFilter(filter) {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      const existing = canvas.getObjects().find((item) => objectMeta(item).postframeKind === 'filter')
+      if (filter === 'none') {
+        if (existing) canvas.remove(existing)
+      } else {
+        const overlay = existing ?? new Rect({ evented: false, excludeFromExport: false, height: canvas.height!, left: 0, selectable: false, top: 0, width: canvas.width! })
+        overlay.set({ fill: globalFilterFill(filter), globalCompositeOperation: filter === 'brightness' ? 'screen' : 'multiply', opacity: filter === 'brightness' ? 0.16 : 0.24 })
+        nameObject(overlay, 'filter', filter === 'grayscale' ? 'Filtre monochrome' : filter === 'sepia' ? 'Filtre sépia' : 'Filtre lumière')
+        if (!existing) canvas.add(overlay)
+        canvas.bringObjectToFront(overlay)
+      }
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    cropActiveImage() {
+      const canvas = canvasRef.current
+      const image = canvas?.getActiveObject()
+      if (!canvas || !(image instanceof FabricImage)) throw new Error('Sélectionnez une image à recadrer.')
+      fitImageToCanvas(canvas, image)
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    setFormat(format) {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      canvas.setDimensions({ height: format.height, width: format.width })
+      const filter = canvas.getObjects().find((item) => objectMeta(item).postframeKind === 'filter')
+      filter?.set({ height: format.height, width: format.width })
+      canvas.requestRenderAll()
+      emitChange()
+    },
   }), [emitChange, emitSelection])
 
   return <div className="editor-fabric-canvas"><canvas ref={canvasElementRef} /></div>
@@ -252,16 +308,20 @@ function nameObject(object: FabricObject, kind: LayerKind, name: string) {
 
 function ensureObjectMetadata(canvas: Canvas) {
   canvas.getObjects().forEach((object) => {
-    const kind: LayerKind = object instanceof FabricImage ? 'image' : object instanceof IText ? 'text' : 'shape'
-    nameObject(object, kind, kind === 'image' ? 'Image' : kind === 'text' ? 'Texte' : 'Forme')
+    const inferredFilter = object instanceof Rect && object.evented === false && object.selectable === false && Boolean(object.globalCompositeOperation)
+    const kind: LayerKind = objectMeta(object).postframeKind ?? (inferredFilter ? 'filter' : object instanceof FabricImage ? 'image' : object instanceof IText ? 'text' : 'shape')
+    nameObject(object, kind, kind === 'image' ? 'Image' : kind === 'text' ? 'Texte' : kind === 'filter' ? 'Filtre global' : 'Forme')
   })
 }
 
 function toLayer(object: FabricObject): CanvasLayer {
   const meta = objectMeta(object)
   const kind: LayerKind = meta.postframeKind ?? (object instanceof FabricImage ? 'image' : object instanceof IText ? 'text' : 'shape')
-  const fallback = kind === 'image' ? 'Image' : kind === 'text' ? 'Texte' : 'Forme'
-  return { id: meta.postframeId ?? crypto.randomUUID(), kind, name: meta.postframeName ?? fallback }
+  const fallback = kind === 'image' ? 'Image' : kind === 'text' ? 'Texte' : kind === 'filter' ? 'Filtre' : 'Forme'
+  const readableName = object instanceof IText && object.text?.trim()
+    ? object.text.trim().replace(/\s+/g, ' ').slice(0, 28)
+    : meta.postframeName ?? fallback
+  return { id: meta.postframeId ?? crypto.randomUUID(), kind, name: readableName }
 }
 
 function toSelectedLayer(object: FabricObject): SelectedLayer {
@@ -271,12 +331,24 @@ function toSelectedLayer(object: FabricObject): SelectedLayer {
     fill: typeof object.fill === 'string' ? object.fill : undefined,
     fontFamily: object instanceof IText ? object.fontFamily : undefined,
     fontSize: object instanceof IText && typeof object.fontSize === 'number' ? object.fontSize : undefined,
+    fontWeight: object instanceof IText ? String(object.fontWeight ?? 'normal') : undefined,
+    fontStyle: object instanceof IText ? object.fontStyle : undefined,
+    underline: object instanceof IText ? object.underline : undefined,
+    textAlign: object instanceof IText ? object.textAlign : undefined,
+    lineHeight: object instanceof IText ? object.lineHeight : undefined,
+    charSpacing: object instanceof IText ? object.charSpacing : undefined,
   }
 }
 
 function fitImageToCanvas(canvas: Canvas, image: FabricImage, margin = 1) {
-  const scale = Math.min((canvas.width! * margin) / image.width!, (canvas.height! * margin) / image.height!, 1)
+  const scale = Math.max((canvas.width! * margin) / image.width!, (canvas.height! * margin) / image.height!)
   image.set({ left: (canvas.width! - image.width! * scale) / 2, scaleX: scale, scaleY: scale, top: (canvas.height! - image.height! * scale) / 2 })
+}
+
+function globalFilterFill(filter: Exclude<ImageFilter, 'none'>) {
+  if (filter === 'sepia') return '#a7652b'
+  if (filter === 'brightness') return '#fff1d6'
+  return '#7a7a7a'
 }
 
 function createFilter(filter: Exclude<ImageFilter, 'none'>) {
