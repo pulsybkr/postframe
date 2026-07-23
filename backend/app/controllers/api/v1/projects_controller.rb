@@ -112,7 +112,12 @@ module Api
           {
             filename: project.image.filename.to_s,
             content_type: project.image.content_type,
-            url: project.image.url
+            url: rails_blob_url(
+              project.image,
+              host: request.host,
+              port: request.optional_port,
+              protocol: request.protocol
+            )
           }
         end
     end
