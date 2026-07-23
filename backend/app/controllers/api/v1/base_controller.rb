@@ -3,6 +3,15 @@ module Api
     class BaseController < ApplicationController
       before_action :disable_cache
 
+      rescue_from ActiveRecord::RecordNotFound do
+        render json: {
+          error: {
+            code: "not_found",
+            message: "Cette ressource est introuvable."
+          }
+        }, status: :not_found
+      end
+
       private
         def disable_cache
           response.headers["Cache-Control"] = "no-store"

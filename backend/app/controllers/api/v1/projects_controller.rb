@@ -1,0 +1,107 @@
+module Api
+  module V1
+    class ProjectsController < BaseController
+      before_action :set_project, only: %i[show update destroy]
+
+      def index
+        render json: { projects: Current.user.projects.with_attached_image.order(updated_at: :desc).map { |project| project_payload(project) } }
+      end
+
+      def show
+        render json: { project: project_payload(@project) }
+      end
+
+      def create
+        project = Current.user.projects.build(project_attributes)
+        attach_image(project)
+
+        if project.save
+          render json: { project: project_payload(project) }, status: :created
+        else
+          render json: validation_error_payload(project), status: :unprocessable_entity
+        end
+      end
+
+      def update
+        should_remove_image = remove_image?
+        @project.assign_attributes(project_attributes)
+        attach_image(@project) unless should_remove_image
+
+        if @project.save
+          @project.image.purge if should_remove_image
+          render json: { project: project_payload(@project) }
+        else
+          render json: validation_error_payload(@project), status: :unprocessable_entity
+        end
+      end
+
+      def destroy
+        @project.destroy!
+        head :no_content
+      end
+
+      private
+        def set_project
+          @project = Current.user.projects.with_attached_image.find(params[:id])
+        end
+
+        def project_attributes
+          attributes = params.require(:project).permit(
+            :name,
+            :background_color,
+            content: {},
+            format: %i[id label description width height]
+          )
+          format = attributes.require(:format)
+
+          {
+            name: attributes[:name],
+            background_color: attributes[:background_color],
+            content: attributes[:content],
+            format_key: format[:id],
+            format_label: format[:label],
+            format_description: format[:description],
+            canvas_width: format[:width],
+            canvas_height: format[:height]
+          }
+        end
+
+        def attach_image(project)
+          project.image.attach(params.dig(:project, :image)) if params.dig(:project, :image).present?
+        end
+
+        def remove_image?
+          ActiveModel::Type::Boolean.new.cast(params.dig(:project, :remove_image))
+        end
+
+        def project_payload(project)
+          {
+            id: project.id,
+            name: project.name,
+            format: {
+              id: project.format_key,
+              label: project.format_label,
+              description: project.format_description,
+              width: project.canvas_width,
+              height: project.canvas_height
+            },
+            background_color: project.background_color,
+            content: project.content,
+            image: image_payload(project),
+            created_at: project.created_at.iso8601,
+            updated_at: project.updated_at.iso8601
+          }
+        end
+
+        def image_payload(project)
+          return unless project.image.attached?
+
+          {
+            filename: project.image.filename.to_s,
+            content_type: project.image.content_type,
+            url: project.image.url
+          }
+        end
+    end
+  end
+end
