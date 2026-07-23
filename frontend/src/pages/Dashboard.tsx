@@ -10,14 +10,12 @@ export function Dashboard({
   user,
   onLogout,
   projects,
-  onOpenProject,
   onOpenProjectDialog,
   onRequestDelete,
 }: {
   user: User
   onLogout: () => Promise<void>
   projects: ProjectDraft[]
-  onOpenProject: (project: ProjectDraft) => void
   onOpenProjectDialog: (mode: ProjectDialogMode) => void
   onRequestDelete: (project: ProjectDraft) => void
 }) {
@@ -65,12 +63,12 @@ export function Dashboard({
             <div className="project-grid">
               {projects.map((project) => (
                 <article key={project.id} className="project-card">
-                  <button type="button" className="project-card-main" onClick={() => onOpenProject(project)} aria-label={`Ouvrir ${project.name}`}>
+                  <a className="project-card-main" href={`/projects/${encodeURIComponent(project.id)}`} aria-label={`Ouvrir ${project.name}`}>
                     <span className="project-card-preview">
                     {(project.renderedImageUrl ?? project.image?.url) && <img src={project.renderedImageUrl ?? project.image?.url} alt="" />}
                     </span>
                     <span className="project-card-copy"><strong>{project.name}</strong><small>{project.format.width} × {project.format.height} px</small></span>
-                  </button>
+                  </a>
                   <button type="button" className="project-delete-button" onClick={() => onRequestDelete(project)} aria-label={`Supprimer ${project.name}`} title="Supprimer le projet"><Trash size={17} /></button>
                 </article>
               ))}

@@ -11,6 +11,7 @@ class ProjectsTest < ActionDispatch::IntegrationTest
     assert_response :created
     project = response.parsed_body.fetch("project")
     assert_equal "Miniature YouTube", project.fetch("name")
+    assert_match(/\A[A-Za-z0-9]{12}\z/, project.fetch("id"))
     assert_equal "landscape", project.dig("format", "id")
     assert_equal 1920, project.dig("format", "width")
     assert_equal "#ffffff", project.fetch("background_color")
@@ -62,6 +63,14 @@ class ProjectsTest < ActionDispatch::IntegrationTest
     assert response.parsed_body.dig("error", "fields", "background_color").present?
   end
 
+  test "does not expose the sequential database id" do
+    project = users(:one).projects.create!(project_record_attributes(name: "Identifiant privé"))
+
+    get api_v1_project_url(project.id), as: :json
+
+    assert_response :not_found
+  end
+
   test "accepts serialized Fabric canvas content from a multipart form" do
     fabric_content = { fabric: { version: "7.4.0", objects: [ { type: "i-text", text: "Bonjour" } ] } }
 
@@ -73,6 +82,19 @@ class ProjectsTest < ActionDispatch::IntegrationTest
     assert_equal "Bonjour", response.parsed_body.dig("project", "content", "fabric", "objects", 0, "text")
   end
 
+  test "saves a transparent project with its rendered PNG" do
+    project = users(:one).projects.create!(project_record_attributes(name: "Composition transparente"))
+    rendered_image = Rack::Test::UploadedFile.new(StringIO.new("png-content"), "image/png", original_filename: "render.png")
+
+    patch api_v1_project_url(project), params: {
+      project: project_params(name: project.name, background_color: "transparent").merge(rendered_image: rendered_image)
+    }
+
+    assert_response :success
+    assert_equal "transparent", response.parsed_body.dig("project", "background_color")
+    assert_equal "render.png", response.parsed_body.dig("project", "rendered_image", "filename")
+  end
+
   test "lists projects with locally stored images" do
     project = users(:one).projects.create!(project_record_attributes(name: "Image locale"))
     project.image.attach(io: StringIO.new("test-image"), filename: "visuel.png", content_type: "image/png")
@@ -81,10 +103,10 @@ class ProjectsTest < ActionDispatch::IntegrationTest
     get api_v1_projects_url, as: :json
 
     assert_response :success
-    image = response.parsed_body.fetch("projects").find { |item| item.fetch("id") == project.id }.fetch("image")
+    image = response.parsed_body.fetch("projects").find { |item| item.fetch("id") == project.public_id }.fetch("image")
     assert_equal "visuel.png", image.fetch("filename")
     assert_match %r{http://www\.example\.com/rails/active_storage/blobs/}, image.fetch("url")
-    rendered_image = response.parsed_body.fetch("projects").find { |item| item.fetch("id") == project.id }.fetch("rendered_image")
+    rendered_image = response.parsed_body.fetch("projects").find { |item| item.fetch("id") == project.public_id }.fetch("rendered_image")
     assert_equal "visuel-final.png", rendered_image.fetch("filename")
   end
 

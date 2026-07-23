@@ -30,6 +30,17 @@ function LoadingScreen() {
   )
 }
 
+function NotFound({ onBack }: { onBack: () => void }) {
+  return (
+    <main className="not-found">
+      <Brand />
+      <p className="section-label">Erreur 404</p>
+      <h1>Cette page n’existe pas.</h1>
+      <button type="button" className="primary-button" onClick={onBack}>Retour à la bibliothèque</button>
+    </main>
+  )
+}
+
 function App() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -39,6 +50,8 @@ function App() {
   const [activeProject, setActiveProject] = useState<ProjectDraft | null>(null)
   const [path, setPath] = useState(() => window.location.pathname)
   const [projectPendingDeletion, setProjectPendingDeletion] = useState<ProjectDraft | null>(null)
+  const projectRouteId = path.match(/^\/projects\/([A-Za-z0-9]+)$/)?.[1]
+  const isKnownAuthenticatedRoute = path === '/' || path === '/projects/new' || Boolean(projectRouteId)
 
   useEffect(() => {
     async function restoreSession() {
@@ -68,7 +81,7 @@ function App() {
   }
 
   useEffect(() => {
-    const match = path.match(/^\/projects\/(\d+)$/)
+    const match = path.match(/^\/projects\/([A-Za-z0-9]+)$/)
     if (!user || !match || activeProject?.id === match[1]) return
     void getProject(match[1]).then(setActiveProject).catch((error: unknown) => {
       toast.error(error instanceof Error ? error.message : 'Ce projet est introuvable.')
@@ -108,14 +121,17 @@ function App() {
 
   return (
     <>
-      {user && activeProject && /^\/projects\/\d+$/.test(path) ? (
+      {user && activeProject && activeProject.id === projectRouteId ? (
         <EditorWorkspace project={activeProject} onBack={() => { setActiveProject(null); navigate('/') }} onSave={saveProject} />
+      ) : user && projectRouteId ? (
+        <LoadingScreen />
+      ) : user && !isKnownAuthenticatedRoute ? (
+        <NotFound onBack={() => navigate('/')} />
       ) : user ? (
         <Dashboard
           user={user}
           projects={projects}
           onLogout={handleLogout}
-          onOpenProject={(project) => { setActiveProject(project); navigate(`/projects/${project.id}`) }}
           onOpenProjectDialog={(mode) => { setProjectDialogMode(mode); if (path !== '/projects/new') navigate('/projects/new') }}
           onRequestDelete={setProjectPendingDeletion}
         />
@@ -137,11 +153,11 @@ function App() {
           }}
         />
       )}
-      {projectDialogMode && (
+      {user && path === '/projects/new' && (
         <ProjectDialog
-          key={projectDialogMode}
-          mode={projectDialogMode}
-          onClose={() => setProjectDialogMode(null)}
+          key={projectDialogMode ?? 'create'}
+          mode={projectDialogMode ?? 'create'}
+          onClose={() => { setProjectDialogMode(null); navigate('/') }}
           onModeChange={setProjectDialogMode}
           onCreate={async (project) => {
             const savedProject = await createProject(project)
@@ -153,12 +169,6 @@ function App() {
           }}
         />
       )}
-      {user && path === '/projects/new' && !projectDialogMode && <ProjectDialog key="create" mode="create" onClose={() => navigate('/')} onModeChange={setProjectDialogMode} onCreate={async (project) => {
-        const savedProject = await createProject(project)
-        setProjects((currentProjects) => [savedProject, ...currentProjects])
-        setActiveProject(savedProject)
-        navigate(`/projects/${savedProject.id}`)
-      }} />}
       {projectPendingDeletion && (
         <DeleteProjectDialog
           project={projectPendingDeletion}

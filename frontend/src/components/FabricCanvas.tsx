@@ -1,10 +1,10 @@
-import { Canvas, Circle, FabricImage, IText, Rect, Triangle, filters, type FabricObject } from 'fabric'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
+import { Canvas, Circle, Ellipse, FabricImage, IText, Line, Rect, Triangle, filters, type FabricObject } from 'fabric'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { ProjectDraft } from '../lib/projects'
 
-export type ImageFilter = 'none' | 'grayscale' | 'sepia' | 'brightness'
+export type ImageFilter = 'none' | 'grayscale' | 'sepia' | 'brightness' | 'contrast'
 export type LayerKind = 'image' | 'text' | 'shape' | 'filter'
-export type ShapeKind = 'rectangle' | 'circle' | 'triangle'
+export type ShapeKind = 'rectangle' | 'circle' | 'triangle' | 'ellipse' | 'diamond' | 'line'
 
 export type CanvasLayer = {
   id: string
@@ -22,24 +22,31 @@ export type SelectedLayer = CanvasLayer & {
   textAlign?: string
   lineHeight?: number
   charSpacing?: number
+  opacity?: number
+  angle?: number
+  stroke?: string
+  strokeWidth?: number
 }
 
 export type FabricCanvasHandle = {
   addImage: (file: File) => Promise<void>
   addShape: (shape?: ShapeKind) => void
   addText: () => void
-  exportPng: () => string | null
+  exportPng: () => Promise<string | null>
   getLayers: () => CanvasLayer[]
-  moveActiveLayer: (direction: 'forward' | 'backward') => void
   reorderLayer: (id: string, targetDisplayIndex: number) => void
   removeActiveLayer: () => void
   selectLayer: (id: string) => void
   setActiveFill: (color: string) => void
-  setActiveTextStyle: (style: { fontFamily?: string; fontSize?: number; fill?: string; fontWeight?: string; fontStyle?: string; underline?: boolean; textAlign?: string; lineHeight?: number; charSpacing?: number }) => void
+  setActiveTextStyle: (style: { fontFamily?: string; fontSize?: number; fill?: string; fontWeight?: string; fontStyle?: string; underline?: boolean; textAlign?: string; lineHeight?: number; charSpacing?: number; opacity?: number; stroke?: string; strokeWidth?: number }) => void
+  setActiveObjectStyle: (style: { opacity?: number; angle?: number }) => void
   setBackground: (color: string) => void
   setFilter: (filter: ImageFilter) => void
   setGlobalFilter: (filter: ImageFilter) => void
   cropActiveImage: () => void
+  containActiveImage: () => void
+  centerActiveImage: () => void
+  scaleActiveImage: (factor: number) => void
   setFormat: (format: ProjectDraft['format']) => void
 }
 
@@ -60,6 +67,7 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
   const onLayersChangeRef = useRef(onLayersChange)
   const onSelectionChangeRef = useRef(onSelectionChange)
   const projectRef = useRef(project)
+  const [globalFilterValue, setGlobalFilterValue] = useState<ImageFilter>('none')
   onChangeRef.current = onChange
   onLayersChangeRef.current = onLayersChange
   onSelectionChangeRef.current = onSelectionChange
@@ -80,7 +88,10 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
   const emitChange = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas || isHydratingRef.current) return
-    onChangeRef.current({ fabric: canvas.toJSON() } as Record<string, unknown>, typeof canvas.backgroundColor === 'string' ? canvas.backgroundColor : undefined)
+    onChangeRef.current(
+      { fabric: canvas.toObject(['postframeId', 'postframeKind', 'postframeName', 'postframeFilter']) } as Record<string, unknown>,
+      typeof canvas.backgroundColor === 'string' ? canvas.backgroundColor : undefined,
+    )
     emitLayers()
     emitSelection()
   }, [emitLayers, emitSelection])
@@ -122,6 +133,13 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       // missing background in older canvas JSON from falling back to the dark workspace.
       canvas.backgroundColor = initialProject.background ?? (typeof canvas.backgroundColor === 'string' ? canvas.backgroundColor : fallbackBackground)
       ensureObjectMetadata(canvas)
+      const savedFilter = canvas.getObjects().find((object) => objectMeta(object).postframeKind === 'filter')
+      if (savedFilter) {
+        const filterValue = objectMeta(savedFilter).postframeFilter ?? inferLegacyFilter(savedFilter)
+        objectMeta(savedFilter).postframeFilter = filterValue
+        savedFilter.set({ excludeFromExport: false, fill: 'transparent', globalCompositeOperation: 'source-over', opacity: 0 })
+        setGlobalFilterValue(filterValue)
+      }
       isHydratingRef.current = false
       canvas.requestRenderAll()
       emitLayers()
@@ -168,8 +186,8 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       if (!canvas) return
       const size = canvas.width! * 0.18
       const options = { fill: '#e76b4d', height: size, left: canvas.width! * 0.41, top: canvas.height! * 0.41, width: size }
-      const shape = shapeKind === 'circle' ? new Circle({ ...options, radius: size / 2 }) : shapeKind === 'triangle' ? new Triangle({ ...options }) : new Rect({ ...options, rx: 18, ry: 18 })
-      nameObject(shape, 'shape', shapeKind === 'circle' ? 'Cercle' : shapeKind === 'triangle' ? 'Triangle' : 'Rectangle')
+      const shape = createShape(shapeKind, options)
+      nameObject(shape, 'shape', shapeLabel(shapeKind))
       canvas.add(shape)
       canvas.setActiveObject(shape)
       canvas.requestRenderAll()
@@ -185,13 +203,17 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
-    exportPng() {
-      return canvasRef.current?.toDataURL({ format: 'png', multiplier: 1 }) ?? null
+    async exportPng() {
+      const canvas = canvasRef.current
+      if (!canvas) return null
+      const source = canvas.toDataURL({ format: 'png', multiplier: 1 })
+      if (globalFilterValue === 'none') return source
+      return applyFilterToDataUrl(source, canvas.width!, canvas.height!, globalFilterValue)
     },
     getLayers() {
       return canvasRef.current?.getObjects().map(toLayer).reverse() ?? []
     },
-    moveActiveLayer(direction) {
+    moveActiveLayer(direction: 'forward' | 'backward') {
       const canvas = canvasRef.current
       const active = canvas?.getActiveObject()
       if (!canvas || !active) throw new Error('Sélectionnez un calque à déplacer.')
@@ -265,11 +287,27 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
         if (existing) canvas.remove(existing)
       } else {
         const overlay = existing ?? new Rect({ evented: false, excludeFromExport: false, height: canvas.height!, left: 0, selectable: false, top: 0, width: canvas.width! })
-        overlay.set({ fill: globalFilterFill(filter), globalCompositeOperation: filter === 'brightness' ? 'screen' : 'multiply', opacity: filter === 'brightness' ? 0.16 : 0.24 })
-        nameObject(overlay, 'filter', filter === 'grayscale' ? 'Filtre monochrome' : filter === 'sepia' ? 'Filtre sépia' : 'Filtre lumière')
+        overlay.set({
+          excludeFromExport: false,
+          fill: 'transparent',
+          globalCompositeOperation: 'source-over',
+          opacity: 0,
+        })
+        objectMeta(overlay).postframeFilter = filter
+        nameObject(overlay, 'filter', filter === 'grayscale' ? 'Filtre monochrome' : filter === 'sepia' ? 'Filtre sépia' : filter === 'contrast' ? 'Filtre contraste' : 'Filtre lumière')
         if (!existing) canvas.add(overlay)
         canvas.bringObjectToFront(overlay)
       }
+      setGlobalFilterValue(filter)
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    setActiveObjectStyle(style) {
+      const canvas = canvasRef.current
+      const active = canvas?.getActiveObject()
+      if (!canvas || !active) throw new Error('Sélectionnez un calque à modifier.')
+      active.set(style)
+      active.setCoords()
       canvas.requestRenderAll()
       emitChange()
     },
@@ -278,6 +316,38 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       const image = canvas?.getActiveObject()
       if (!canvas || !(image instanceof FabricImage)) throw new Error('Sélectionnez une image à recadrer.')
       fitImageToCanvas(canvas, image)
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    containActiveImage() {
+      const canvas = canvasRef.current
+      const image = canvas?.getActiveObject()
+      if (!canvas || !(image instanceof FabricImage)) throw new Error('Sélectionnez une image à ajuster.')
+      fitImageToCanvas(canvas, image, 1, 'contain')
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    centerActiveImage() {
+      const canvas = canvasRef.current
+      const image = canvas?.getActiveObject()
+      if (!canvas || !(image instanceof FabricImage)) throw new Error('Sélectionnez une image à recentrer.')
+      image.set({
+        left: (canvas.width! - image.getScaledWidth()) / 2,
+        top: (canvas.height! - image.getScaledHeight()) / 2,
+      })
+      image.setCoords()
+      canvas.requestRenderAll()
+      emitChange()
+    },
+    scaleActiveImage(factor) {
+      const canvas = canvasRef.current
+      const image = canvas?.getActiveObject()
+      if (!canvas || !(image instanceof FabricImage)) throw new Error('Sélectionnez une image à redimensionner.')
+      const center = image.getCenterPoint()
+      const nextScale = Math.min(12, Math.max(0.05, (image.scaleX ?? 1) * factor))
+      image.scale(nextScale)
+      image.setPositionByOrigin(center, 'center', 'center')
+      image.setCoords()
       canvas.requestRenderAll()
       emitChange()
     },
@@ -290,13 +360,13 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
-  }), [emitChange, emitSelection])
+  }), [emitChange, emitSelection, globalFilterValue])
 
-  return <div className="editor-fabric-canvas"><canvas ref={canvasElementRef} /></div>
+  return <div className="editor-fabric-canvas" style={{ filter: globalFilterCss(globalFilterValue) }}><canvas ref={canvasElementRef} /></div>
 })
 
 function objectMeta(object: FabricObject) {
-  return object as FabricObject & { postframeId?: string; postframeKind?: LayerKind; postframeName?: string }
+  return object as FabricObject & { postframeFilter?: ImageFilter; postframeId?: string; postframeKind?: LayerKind; postframeName?: string }
 }
 
 function nameObject(object: FabricObject, kind: LayerKind, name: string) {
@@ -337,24 +407,75 @@ function toSelectedLayer(object: FabricObject): SelectedLayer {
     textAlign: object instanceof IText ? object.textAlign : undefined,
     lineHeight: object instanceof IText ? object.lineHeight : undefined,
     charSpacing: object instanceof IText ? object.charSpacing : undefined,
+    opacity: object.opacity,
+    angle: object.angle,
+    stroke: typeof object.stroke === 'string' ? object.stroke : undefined,
+    strokeWidth: object.strokeWidth,
   }
 }
 
-function fitImageToCanvas(canvas: Canvas, image: FabricImage, margin = 1) {
-  const scale = Math.max((canvas.width! * margin) / image.width!, (canvas.height! * margin) / image.height!)
+function fitImageToCanvas(canvas: Canvas, image: FabricImage, margin = 1, mode: 'cover' | 'contain' = 'cover') {
+  const scaleX = (canvas.width! * margin) / image.width!
+  const scaleY = (canvas.height! * margin) / image.height!
+  const scale = mode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY)
   image.set({ left: (canvas.width! - image.width! * scale) / 2, scaleX: scale, scaleY: scale, top: (canvas.height! - image.height! * scale) / 2 })
-}
-
-function globalFilterFill(filter: Exclude<ImageFilter, 'none'>) {
-  if (filter === 'sepia') return '#a7652b'
-  if (filter === 'brightness') return '#fff1d6'
-  return '#7a7a7a'
+  image.setCoords()
 }
 
 function createFilter(filter: Exclude<ImageFilter, 'none'>) {
   if (filter === 'grayscale') return new filters.Grayscale()
   if (filter === 'sepia') return new filters.Sepia()
+  if (filter === 'contrast') return new filters.Contrast({ contrast: 0.16 })
   return new filters.Brightness({ brightness: 0.14 })
+}
+
+function globalFilterCss(filter: ImageFilter) {
+  if (filter === 'grayscale') return 'grayscale(1)'
+  if (filter === 'sepia') return 'sepia(0.82)'
+  if (filter === 'brightness') return 'brightness(1.16)'
+  if (filter === 'contrast') return 'contrast(1.2)'
+  return 'none'
+}
+
+function inferLegacyFilter(object: FabricObject): ImageFilter {
+  if (objectMeta(object).postframeName?.toLowerCase().includes('monochrome')) return 'grayscale'
+  if (objectMeta(object).postframeName?.toLowerCase().includes('sépia')) return 'sepia'
+  if (objectMeta(object).postframeName?.toLowerCase().includes('contraste')) return 'contrast'
+  return 'brightness'
+}
+
+async function applyFilterToDataUrl(source: string, width: number, height: number, filter: ImageFilter) {
+  const image = new Image()
+  image.src = source
+  await image.decode()
+  const output = document.createElement('canvas')
+  output.width = width
+  output.height = height
+  const context = output.getContext('2d')
+  if (!context) return source
+  context.filter = globalFilterCss(filter)
+  context.drawImage(image, 0, 0, width, height)
+  return output.toDataURL('image/png')
+}
+
+function createShape(shape: ShapeKind, options: { fill: string; height: number; left: number; top: number; width: number }) {
+  if (shape === 'circle') return new Circle({ ...options, radius: options.width / 2 })
+  if (shape === 'triangle') return new Triangle(options)
+  if (shape === 'ellipse') return new Ellipse({ ...options, rx: options.width / 2, ry: options.height / 3 })
+  if (shape === 'diamond') return new Rect({ ...options, angle: 45, height: options.height * 0.72, width: options.width * 0.72 })
+  if (shape === 'line') return new Line([options.left, options.top, options.left + options.width, options.top], { fill: options.fill, stroke: options.fill, strokeWidth: Math.max(8, options.width / 18) })
+  return new Rect({ ...options, rx: 18, ry: 18 })
+}
+
+function shapeLabel(shape: ShapeKind) {
+  return {
+    rectangle: 'Rectangle',
+    circle: 'Cercle',
+    triangle: 'Triangle',
+    ellipse: 'Ellipse',
+    diamond: 'Losange',
+    line: 'Ligne',
+  }[shape]
 }
 
 function readFileAsDataUrl(file: File) {

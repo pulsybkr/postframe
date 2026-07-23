@@ -42,7 +42,7 @@ module Api
 
       private
         def set_project
-          @project = Current.user.projects.with_attached_image.with_attached_rendered_image.find(params[:id])
+          @project = Current.user.projects.with_attached_image.with_attached_rendered_image.find_by!(public_id: params[:id])
         end
 
         def project_attributes
@@ -50,6 +50,9 @@ module Api
             :name,
             :background_color,
             :content_json,
+            :image,
+            :rendered_image,
+            :remove_image,
             content: {},
             format: %i[id label description width height]
           )
@@ -90,7 +93,7 @@ module Api
 
         def project_payload(project)
           {
-            id: project.id,
+            id: project.public_id,
             name: project.name,
             format: {
               id: project.format_key,

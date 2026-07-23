@@ -7,20 +7,34 @@ class Project < ApplicationRecord
   has_one_attached :image, dependent: :purge_later
   has_one_attached :rendered_image, dependent: :purge_later
 
+  before_validation :assign_public_id, on: :create
+
   normalizes :name, with: ->(name) { name.strip }
 
   validates :name, presence: true, length: { maximum: 60 }
+  validates :public_id, presence: true, uniqueness: true, length: { is: 12 }
   validates :format_key, inclusion: { in: FORMAT_KEYS }
   validates :format_label, presence: true, length: { maximum: 60 }
   validates :format_description, presence: true, length: { maximum: 120 }
   validates :canvas_width, :canvas_height,
     numericality: { only_integer: true, greater_than_or_equal_to: 100, less_than_or_equal_to: 10_000 }
-  validates :background_color, format: { with: /\A#[0-9a-fA-F]{6}\z/ }, allow_blank: true
+  validates :background_color, format: { with: /\A(?:#[0-9a-fA-F]{6}|transparent)\z/ }, allow_blank: true
 
   validate :image_must_be_supported
   validate :rendered_image_must_be_png
 
+  def to_param
+    public_id
+  end
+
   private
+    def assign_public_id
+      self.public_id ||= loop do
+        candidate = SecureRandom.alphanumeric(12)
+        break candidate unless self.class.exists?(public_id: candidate)
+      end
+    end
+
     def image_must_be_supported
       return unless image.attached?
 

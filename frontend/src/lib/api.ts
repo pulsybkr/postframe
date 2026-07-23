@@ -102,7 +102,7 @@ export function logout(): Promise<void> {
 }
 
 type ApiProject = {
-  id: number
+  id: string
   name: string
   format: ProjectFormat
   background_color: string | null
