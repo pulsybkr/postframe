@@ -3,6 +3,7 @@ import {
   CaretDown,
   CaretUp,
   Crop,
+  Faders,
   Hand,
   ImageSquare,
   Minus,
@@ -20,6 +21,7 @@ import { toast } from 'react-hot-toast'
 import { EditorActionMenu } from '../components/EditorActionMenu'
 import {
   FabricCanvas,
+  type CanvasAdjustments,
   type CanvasLayer,
   type FabricCanvasHandle,
   type ImageFilter,
@@ -31,6 +33,13 @@ import { UnsavedChangesDialog } from '../components/UnsavedChangesDialog'
 import { projectFormats, type ProjectDraft } from '../lib/projects'
 
 const maximumImageSize = 2 * 1024 * 1024
+const defaultCanvasAdjustments: CanvasAdjustments = {
+  brightness: 0,
+  contrast: 0,
+  hue: 0,
+  saturation: 0,
+  threshold: 0,
+}
 const fonts = ['Arial', 'Georgia', 'Helvetica', 'Impact', 'Trebuchet MS']
 const shapes: { kind: ShapeKind; label: string }[] = [
   { kind: 'rectangle', label: 'Rectangle' },
@@ -53,7 +62,14 @@ const filterOptions: { id: ImageFilter; label: string }[] = [
   { id: 'brightness', label: 'Lumière' },
   { id: 'contrast', label: 'Contraste' },
 ]
-type Panel = 'layers' | 'image' | 'text' | 'shapes' | 'format' | 'filter' | null
+const adjustmentControls: { key: keyof CanvasAdjustments; label: string; min: number; max: number; unit: string }[] = [
+  { key: 'brightness', label: 'Luminosité', min: -100, max: 100, unit: '%' },
+  { key: 'saturation', label: 'Saturation', min: -100, max: 100, unit: '%' },
+  { key: 'contrast', label: 'Contraste', min: -100, max: 100, unit: '%' },
+  { key: 'threshold', label: 'Seuil', min: 0, max: 100, unit: '%' },
+  { key: 'hue', label: 'Teinte', min: -180, max: 180, unit: '°' },
+]
+type Panel = 'layers' | 'image' | 'text' | 'shapes' | 'settings' | 'format' | 'filter' | null
 
 export function EditorWorkspace({
   project,
@@ -83,6 +99,7 @@ export function EditorWorkspace({
   const [draggedLayerId, setDraggedLayerId] = useState<string | null>(null)
   const [activeFilter, setActiveFilter] = useState<ImageFilter>('none')
   const [filterIntensity, setFilterIntensity] = useState(100)
+  const [adjustments, setAdjustments] = useState<CanvasAdjustments>(defaultCanvasAdjustments)
 
   useEffect(() => {
     if (projectIdRef.current === project.id) return
@@ -95,6 +112,7 @@ export function EditorWorkspace({
     setZoom(100)
     setActiveFilter('none')
     setFilterIntensity(100)
+    setAdjustments(defaultCanvasAdjustments)
   }, [project])
 
   useEffect(() => {
@@ -116,8 +134,13 @@ export function EditorWorkspace({
     setPanel((current) => current === next ? null : next)
   }
 
-  function addText(preset: TextPreset = 'body') {
-    canvasRef.current?.addText(preset)
+  function chooseTextPreset(preset: TextPreset) {
+    try {
+      if (selectedLayer?.kind === 'text') canvasRef.current?.applyTextPreset(preset)
+      else canvasRef.current?.addText(preset)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Impossible d’appliquer ce style.')
+    }
     setPanel('text')
   }
 
@@ -130,11 +153,19 @@ export function EditorWorkspace({
   function applyGlobalFilter(filter: ImageFilter, intensity = filterIntensity) {
     setActiveFilter(filter)
     canvasRef.current?.setGlobalFilter(filter, intensity)
+    setPanel('filter')
   }
 
   function changeFilterIntensity(intensity: number) {
     setFilterIntensity(intensity)
     if (activeFilter !== 'none') canvasRef.current?.setGlobalFilter(activeFilter, intensity)
+    setPanel('filter')
+  }
+
+  function updateAdjustments(nextAdjustments: CanvasAdjustments) {
+    setAdjustments(nextAdjustments)
+    canvasRef.current?.setAdjustments(nextAdjustments)
+    setPanel('settings')
   }
 
   async function addImage(file?: File) {
@@ -292,8 +323,8 @@ export function EditorWorkspace({
       <main className={`editor-layout ${panel ? 'has-panel' : ''}`}>
         <aside className="editor-tools" aria-label="Outils de création">
           <button type="button" onClick={() => imageInputRef.current?.click()}><ImageSquare size={21} /><span>Image</span></button>
-          <button type="button" onClick={() => addText()} className={panel === 'text' ? 'is-active' : ''}><TextT size={21} /><span>Texte</span></button>
-          <button type="button" onClick={() => togglePanel('shapes')} className={panel === 'shapes' ? 'is-active' : ''}><Shapes size={21} /><span>Formes</span></button>
+          <button type="button" onClick={() => togglePanel('text')} className={panel === 'text' ? 'is-active' : ''}><TextT size={21} /><span>Texte</span></button>
+          <button type="button" onClick={() => togglePanel('settings')} className={panel === 'settings' ? 'is-active' : ''}><Faders size={21} /><span>Réglages</span></button>
           <button type="button" onClick={() => togglePanel('layers')} className={panel === 'layers' ? 'is-active' : ''}><StackSimple size={21} /><span>Calques</span></button>
           <button type="button" onClick={() => togglePanel('format')} className={panel === 'format' ? 'is-active' : ''}><Crop size={21} /><span>Format</span></button>
           <button type="button" onClick={() => togglePanel('filter')} className={panel === 'filter' ? 'is-active' : ''}><SlidersHorizontal size={21} /><span>Filtre</span></button>
@@ -302,10 +333,10 @@ export function EditorWorkspace({
         </aside>
 
         {panel && (
-          <aside className="editor-inspector" aria-label="Réglages de l’éditeur">
+          <aside className={`editor-inspector ${panel === 'layers' ? 'is-layers' : ''}`} aria-label="Réglages de l’éditeur">
             <div className="inspector-heading">
-              {panel === 'layers' ? <StackSimple size={20} /> : panel === 'image' ? <ImageSquare size={20} /> : panel === 'text' ? <TextT size={20} /> : panel === 'shapes' ? <Shapes size={20} /> : panel === 'format' ? <Crop size={20} /> : <SlidersHorizontal size={20} />}
-              <h2>{panel === 'layers' ? 'Calques' : panel === 'image' ? 'Image' : panel === 'text' ? 'Texte' : panel === 'shapes' ? 'Formes' : panel === 'format' ? 'Format' : 'Filtre global'}</h2>
+              {panel === 'layers' ? <StackSimple size={20} /> : panel === 'image' ? <ImageSquare size={20} /> : panel === 'text' ? <TextT size={20} /> : panel === 'settings' ? <Faders size={20} /> : panel === 'shapes' ? <Shapes size={20} /> : panel === 'format' ? <Crop size={20} /> : <SlidersHorizontal size={20} />}
+              <h2>{panel === 'layers' ? 'Calques' : panel === 'image' ? 'Image' : panel === 'text' ? 'Texte' : panel === 'settings' ? 'Réglages' : panel === 'shapes' ? 'Formes' : panel === 'format' ? 'Format' : 'Filtre global'}</h2>
               <button className="icon-button" onClick={() => setPanel(null)} aria-label="Fermer le panneau"><X size={16} /></button>
             </div>
 
@@ -417,7 +448,7 @@ export function EditorWorkspace({
               <>
                 <div className="text-preset-grid">
                   {textPresets.map((preset) => (
-                    <button key={preset.id} type="button" onClick={() => addText(preset.id)}>
+                    <button key={preset.id} type="button" onClick={() => chooseTextPreset(preset.id)}>
                       <span className={`text-preset-sample is-${preset.id}`}>{preset.sample}</span>
                       <strong>{preset.label}</strong>
                     </button>
@@ -466,6 +497,26 @@ export function EditorWorkspace({
                   </div>
                 )}
               </>
+            )}
+
+            {panel === 'settings' && (
+              <div className="adjustment-panel">
+                <p className="inspector-hint">Ces réglages s’appliquent à toute la composition et sont conservés dans le projet.</p>
+                {adjustmentControls.map((control) => (
+                  <label key={control.key} className="adjustment-control">
+                    <span><strong>{control.label}</strong><output>{adjustments[control.key]}{control.unit}</output></span>
+                    <input
+                      type="range"
+                      min={control.min}
+                      max={control.max}
+                      step="1"
+                      value={adjustments[control.key]}
+                      onChange={(event) => updateAdjustments({ ...adjustments, [control.key]: Number(event.target.value) })}
+                    />
+                  </label>
+                ))}
+                <button type="button" className="reset-adjustments" onClick={() => updateAdjustments(defaultCanvasAdjustments)}>Réinitialiser les réglages</button>
+              </div>
             )}
 
             {panel === 'format' && (
@@ -519,6 +570,7 @@ export function EditorWorkspace({
                 <FabricCanvas
                   ref={canvasRef}
                   project={project}
+                  onAdjustmentsChange={setAdjustments}
                   onChange={updateCanvas}
                   onGlobalFilterChange={(filter, intensity) => { setActiveFilter(filter); setFilterIntensity(intensity) }}
                   onLayersChange={setLayers}

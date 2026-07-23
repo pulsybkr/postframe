@@ -6,6 +6,13 @@ export type ImageFilter = 'none' | 'grayscale' | 'sepia' | 'brightness' | 'contr
 export type LayerKind = 'image' | 'text' | 'shape' | 'filter'
 export type ShapeKind = 'rectangle' | 'circle' | 'triangle' | 'ellipse' | 'diamond' | 'line'
 export type TextPreset = 'body' | 'title' | 'subtitle' | 'outline'
+export type CanvasAdjustments = {
+  brightness: number
+  saturation: number
+  contrast: number
+  threshold: number
+  hue: number
+}
 
 export type CanvasLayer = {
   id: string
@@ -33,6 +40,7 @@ export type FabricCanvasHandle = {
   addImage: (file: File) => Promise<void>
   addShape: (shape?: ShapeKind) => void
   addText: (preset?: TextPreset) => void
+  applyTextPreset: (preset: TextPreset) => void
   exportPng: () => Promise<string | null>
   getLayers: () => CanvasLayer[]
   reorderLayer: (id: string, targetDisplayIndex: number) => void
@@ -45,6 +53,7 @@ export type FabricCanvasHandle = {
   setBackground: (color: string) => void
   setFilter: (filter: ImageFilter) => void
   setGlobalFilter: (filter: ImageFilter, intensity?: number) => void
+  setAdjustments: (adjustments: CanvasAdjustments) => void
   cropActiveImage: () => void
   containActiveImage: () => void
   centerActiveImage: () => void
@@ -54,6 +63,7 @@ export type FabricCanvasHandle = {
 
 type FabricCanvasProps = {
   onChange: (content: Record<string, unknown>, background: string | undefined) => void
+  onAdjustmentsChange: (adjustments: CanvasAdjustments) => void
   onGlobalFilterChange: (filter: ImageFilter, intensity: number) => void
   onLayersChange: (layers: CanvasLayer[]) => void
   onSelectionChange: (selection: SelectedLayer | null) => void
@@ -61,8 +71,15 @@ type FabricCanvasProps = {
 }
 
 const maximumInsertedImageSize = 2 * 1024 * 1024
+const defaultCanvasAdjustments: CanvasAdjustments = {
+  brightness: 0,
+  contrast: 0,
+  hue: 0,
+  saturation: 0,
+  threshold: 0,
+}
 
-export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(function FabricCanvas({ onChange, onGlobalFilterChange, onLayersChange, onSelectionChange, project }, ref) {
+export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(function FabricCanvas({ onAdjustmentsChange, onChange, onGlobalFilterChange, onLayersChange, onSelectionChange, project }, ref) {
   const canvasElementRef = useRef<HTMLCanvasElement>(null)
   const canvasRef = useRef<Canvas | null>(null)
   const isHydratingRef = useRef(true)
@@ -70,13 +87,17 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
   const onLayersChangeRef = useRef(onLayersChange)
   const onSelectionChangeRef = useRef(onSelectionChange)
   const onGlobalFilterChangeRef = useRef(onGlobalFilterChange)
+  const onAdjustmentsChangeRef = useRef(onAdjustmentsChange)
   const projectRef = useRef(project)
   const [globalFilterValue, setGlobalFilterValue] = useState<ImageFilter>('none')
   const [globalFilterIntensity, setGlobalFilterIntensity] = useState(100)
+  const [adjustments, setAdjustments] = useState<CanvasAdjustments>(defaultCanvasAdjustments)
+  const adjustmentsRef = useRef<CanvasAdjustments>(defaultCanvasAdjustments)
   onChangeRef.current = onChange
   onLayersChangeRef.current = onLayersChange
   onSelectionChangeRef.current = onSelectionChange
   onGlobalFilterChangeRef.current = onGlobalFilterChange
+  onAdjustmentsChangeRef.current = onAdjustmentsChange
   projectRef.current = project
 
   const emitLayers = useCallback(() => {
@@ -95,7 +116,10 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
     const canvas = canvasRef.current
     if (!canvas || isHydratingRef.current) return
     onChangeRef.current(
-      { fabric: canvas.toObject(['postframeId', 'postframeKind', 'postframeName', 'postframeFilter', 'postframeFilterIntensity']) } as Record<string, unknown>,
+      {
+        adjustments: adjustmentsRef.current,
+        fabric: canvas.toObject(['postframeId', 'postframeKind', 'postframeName', 'postframeFilter', 'postframeFilterIntensity']),
+      } as Record<string, unknown>,
       typeof canvas.backgroundColor === 'string' ? canvas.backgroundColor : undefined,
     )
     emitLayers()
@@ -125,6 +149,10 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
     canvas.on('selection:cleared', emitSelection)
 
     async function hydrate() {
+      const savedAdjustments = normalizeAdjustments(initialProject.content?.adjustments)
+      adjustmentsRef.current = savedAdjustments
+      setAdjustments(savedAdjustments)
+      onAdjustmentsChangeRef.current(savedAdjustments)
       const savedCanvas = initialProject.content?.fabric
       if (savedCanvas && typeof savedCanvas === 'object') {
         await canvas.loadFromJSON(savedCanvas)
@@ -215,12 +243,21 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
+    applyTextPreset(preset) {
+      const canvas = canvasRef.current
+      const active = canvas?.getActiveObject()
+      if (!canvas || !(active instanceof IText)) throw new Error('Sélectionnez un calque de texte.')
+      active.set(textPresetStyle(canvas, preset))
+      active.setCoords()
+      canvas.requestRenderAll()
+      emitChange()
+    },
     async exportPng() {
       const canvas = canvasRef.current
       if (!canvas) return null
       const source = canvas.toDataURL({ format: 'png', multiplier: 1 })
-      if (globalFilterValue === 'none') return source
-      return applyFilterToDataUrl(source, canvas.width!, canvas.height!, globalFilterValue, globalFilterIntensity)
+      if (globalFilterValue === 'none' && adjustmentsAreDefault(adjustmentsRef.current)) return source
+      return applyEffectsToDataUrl(source, canvas.width!, canvas.height!, globalFilterValue, globalFilterIntensity, adjustmentsRef.current)
     },
     getLayers() {
       return canvasRef.current?.getObjects().map(toLayer).reverse() ?? []
@@ -322,6 +359,14 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       canvas.requestRenderAll()
       emitChange()
     },
+    setAdjustments(requestedAdjustments) {
+      const nextAdjustments = normalizeAdjustments(requestedAdjustments)
+      adjustmentsRef.current = nextAdjustments
+      setAdjustments(nextAdjustments)
+      onAdjustmentsChangeRef.current(nextAdjustments)
+      canvasRef.current?.requestRenderAll()
+      emitChange()
+    },
     setActiveObjectStyle(style) {
       const canvas = canvasRef.current
       const active = canvas?.getActiveObject()
@@ -384,7 +429,7 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
     },
   }), [emitChange, emitSelection, globalFilterIntensity, globalFilterValue])
 
-  return <div className="editor-fabric-canvas" style={{ filter: globalFilterCss(globalFilterValue, globalFilterIntensity) }}><canvas ref={canvasElementRef} /></div>
+  return <div className="editor-fabric-canvas" style={{ filter: canvasEffectsCss(globalFilterValue, globalFilterIntensity, adjustments) }}><canvas ref={canvasElementRef} /></div>
 })
 
 function objectMeta(object: FabricObject) {
@@ -455,8 +500,31 @@ function fitImageToCanvas(canvas: Canvas, image: FabricImage, margin = 1, mode: 
 }
 
 function createPresetText(canvas: Canvas, preset: TextPreset) {
+  const { text, ...style } = textPresetDefinition(canvas, preset)
+  return new IText(text, {
+    ...style,
+    left: canvas.width! / 2,
+    originX: 'center',
+    originY: 'center',
+    textAlign: 'center',
+    top: canvas.height! / 2,
+  })
+}
+
+function textPresetStyle(canvas: Canvas, preset: TextPreset) {
+  const { text: _text, ...style } = textPresetDefinition(canvas, preset)
+  return {
+    ...style,
+    fontStyle: style.fontStyle ?? 'normal',
+    paintFirst: style.paintFirst ?? 'fill',
+    stroke: style.stroke,
+    strokeWidth: style.strokeWidth ?? 0,
+  }
+}
+
+function textPresetDefinition(canvas: Canvas, preset: TextPreset) {
   const baseSize = Math.max(32, Math.round(canvas.width! / 18))
-  const presets = {
+  return {
     body: {
       fill: '#1f1d1b',
       fontFamily: 'Arial',
@@ -490,16 +558,6 @@ function createPresetText(canvas: Canvas, preset: TextPreset) {
       text: 'TEXTE CONTOUR',
     },
   }[preset]
-
-  const { text, ...style } = presets
-  return new IText(text, {
-    ...style,
-    left: canvas.width! / 2,
-    originX: 'center',
-    originY: 'center',
-    textAlign: 'center',
-    top: canvas.height! / 2,
-  })
 }
 
 function clampFilterIntensity(intensity: number) {
@@ -541,6 +599,42 @@ function globalFilterCss(filter: ImageFilter, intensity = 100) {
   return 'none'
 }
 
+function canvasEffectsCss(filter: ImageFilter, intensity: number, adjustments: CanvasAdjustments) {
+  const effects = []
+  const globalFilter = globalFilterCss(filter, intensity)
+  if (globalFilter !== 'none') effects.push(globalFilter)
+  effects.push(`brightness(${Math.max(0.1, 1 + adjustments.brightness / 100)})`)
+  effects.push(`saturate(${Math.max(0, 1 + adjustments.saturation / 100)})`)
+  effects.push(`contrast(${Math.max(0.1, 1 + adjustments.contrast / 100)})`)
+  if (adjustments.hue) effects.push(`hue-rotate(${adjustments.hue}deg)`)
+  if (adjustments.threshold) {
+    const amount = adjustments.threshold / 100
+    effects.push(`grayscale(${amount})`)
+    effects.push(`contrast(${1 + amount * 7})`)
+  }
+  return effects.join(' ')
+}
+
+function normalizeAdjustments(value: unknown): CanvasAdjustments {
+  const source = value && typeof value === 'object' ? value as Partial<CanvasAdjustments> : {}
+  return {
+    brightness: clampAdjustment(source.brightness, -100, 100),
+    contrast: clampAdjustment(source.contrast, -100, 100),
+    hue: clampAdjustment(source.hue, -180, 180),
+    saturation: clampAdjustment(source.saturation, -100, 100),
+    threshold: clampAdjustment(source.threshold, 0, 100),
+  }
+}
+
+function clampAdjustment(value: unknown, minimum: number, maximum: number) {
+  const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  return Math.max(minimum, Math.min(maximum, Math.round(numericValue)))
+}
+
+function adjustmentsAreDefault(adjustments: CanvasAdjustments) {
+  return Object.values(adjustments).every((value) => value === 0)
+}
+
 function inferLegacyFilter(object: FabricObject): ImageFilter {
   if (objectMeta(object).postframeName?.toLowerCase().includes('monochrome')) return 'grayscale'
   if (objectMeta(object).postframeName?.toLowerCase().includes('sépia')) return 'sepia'
@@ -548,7 +642,7 @@ function inferLegacyFilter(object: FabricObject): ImageFilter {
   return 'brightness'
 }
 
-async function applyFilterToDataUrl(source: string, width: number, height: number, filter: ImageFilter, intensity: number) {
+async function applyEffectsToDataUrl(source: string, width: number, height: number, filter: ImageFilter, intensity: number, adjustments: CanvasAdjustments) {
   const image = new Image()
   image.src = source
   await image.decode()
@@ -557,7 +651,7 @@ async function applyFilterToDataUrl(source: string, width: number, height: numbe
   output.height = height
   const context = output.getContext('2d')
   if (!context) return source
-  context.filter = globalFilterCss(filter, intensity)
+  context.filter = canvasEffectsCss(filter, intensity, adjustments)
   context.drawImage(image, 0, 0, width, height)
   return output.toDataURL('image/png')
 }

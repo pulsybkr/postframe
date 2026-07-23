@@ -1429,6 +1429,8 @@ button:disabled {
   padding: 1rem;
   overflow-y: auto;
 }
+.editor-inspector.is-layers { display: flex; flex-direction: column; }
+.editor-inspector.is-layers .layer-list { flex: 1; max-height: none; min-height: 0; }
 
 .inspector-heading { align-items: center; display: flex; gap: 0.55rem; }
 .inspector-heading .icon-button { margin-left: auto; }
@@ -1570,6 +1572,30 @@ button:disabled {
 .filter-intensity { border-top: 1px solid var(--border); display: grid; gap: 0.6rem; margin-top: 1rem; padding-top: 1rem; }
 .filter-intensity > span { align-items: center; color: var(--text-muted); display: flex; font-size: 0.7rem; justify-content: space-between; }
 .filter-intensity output { color: var(--accent-soft); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.adjustment-panel { display: grid; gap: 0.95rem; margin-top: 0.9rem; }
+.adjustment-control { display: grid; gap: 0.45rem; }
+.adjustment-control > span {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: 0.7rem;
+  justify-content: space-between;
+}
+.adjustment-control output {
+  color: var(--accent-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.adjustment-control input { accent-color: var(--accent); width: 100%; }
+.reset-adjustments {
+  background: var(--workspace);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.72rem;
+  min-height: 36px;
+  padding: 0.5rem 0.65rem;
+}
+.reset-adjustments:hover { border-color: var(--accent); color: var(--text); }
 .shape-actions { border-bottom: 1px solid var(--border); display: grid; gap: 0.55rem; margin: 0.85rem -0.35rem 0; padding: 0 0.35rem 0.85rem; }
 .shape-actions > span { color: var(--text-subtle); font-size: 0.68rem; }
 .shape-actions > div, .style-actions, .field-pair { display: flex; flex-wrap: wrap; gap: 0.4rem; }
@@ -1781,6 +1807,8 @@ button:disabled {
   }
 
   .editor-inspector { max-height: 38dvh; overflow: auto; }
+  .editor-inspector.is-layers { display: block; }
+  .editor-inspector.is-layers .layer-list { max-height: min(30dvh, 270px); }
   .canvas-space { padding: 1rem; }
   .canvas-wrap { min-width: 0; }
   .zoom-control { bottom: 0.75rem; left: 0.75rem; }
