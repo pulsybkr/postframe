@@ -1,5 +1,7 @@
 # Postframe
 
+Le périmètre fonctionnel, les choix techniques et la feuille de route sont détaillés dans le [cahier des charges du projet](docs/PROJECT_PLAN.md).
+
 Socle technique du mini-éditeur de visuels : React/Vite côté client, Rails API côté serveur, PostgreSQL pour les données et Cloudinary pour les images.
 
 ## Lancer le projet en local
@@ -16,6 +18,10 @@ Puis ouvrir :
 - front : <http://localhost:5173>
 - API : <http://localhost:3001/api/v1/status>
 - health check : <http://localhost:3001/up>
+
+Par défaut, Docker utilise PostgreSQL dans son propre volume. Pour partager les mêmes données entre plusieurs ordinateurs, créer une base Render séparée `postframe-dev-db`, puis renseigner son **External Database URL** dans `DATABASE_URL` de `.env`. Le guide complet est disponible dans [l’environnement de développement partagé](docs/DEVELOPMENT_ENVIRONMENT.md). Ne jamais utiliser la base de production pour le développement.
+
+L’application permet maintenant de créer un compte avec un prénom, un email et un mot de passe. La connexion est conservée par un cookie de session chiffré. Les requêtes du frontend utilisent donc systématiquement `credentials: include`.
 
 Cloudinary est facultatif en local. Sans les trois identifiants Cloudinary, Active Storage utilise `backend/storage`. Pour le tester, renseigner dans `.env` les valeurs données par le dashboard Cloudinary :
 
@@ -50,13 +56,9 @@ L'URL de l'API sera de la forme `https://postframe-api.onrender.com` (le nom fin
 1. Importer le même dépôt dans Vercel.
 2. Définir **Root Directory** sur `frontend`.
 3. Vercel détecte Vite grâce à `frontend/vercel.json`.
-4. Ajouter la variable d'environnement :
-
-```dotenv
-VITE_API_URL=https://URL-DE-L-API.onrender.com
-```
-
-5. Déployer, puis reporter l'URL obtenue dans `CORS_ORIGINS` sur Render, sans slash final :
+4. Vérifier dans `frontend/vercel.json` que la destination de la réécriture `/api/:path*` correspond bien à l’URL Render réelle. La valeur fournie est `https://postframe-api.onrender.com`.
+5. Ne pas définir `VITE_API_URL` dans Vercel. En production, React appelle `/api` sur son propre domaine et Vercel transmet la requête à Render. Le cookie de session reste ainsi sur le domaine du frontend.
+6. Déployer, puis reporter l'URL obtenue dans `CORS_ORIGINS` sur Render, sans slash final :
 
 ```dotenv
 CORS_ORIGINS=https://postframe.vercel.app
@@ -82,8 +84,8 @@ Les données PostgreSQL restent dans un volume Docker après `docker compose dow
 
 | Variable | Local | Production | Usage |
 |---|---|---|---|
-| `DATABASE_URL` | fournie par Compose | fournie par Render | connexion PostgreSQL |
-| `VITE_API_URL` | `http://localhost:3001` | URL Render | URL de l'API utilisée par React |
+| `DATABASE_URL` | vide : fournie par Compose ; renseignée : base de développement Render partagée | fournie par Render | connexion PostgreSQL |
+| `VITE_API_URL` | `http://localhost:3001` | non définie | URL directe de l'API, développement uniquement |
 | `CORS_ORIGINS` | `http://localhost:5173` | URL Vercel | origines autorisées par Rails |
 | `CLOUDINARY_CLOUD_NAME` | facultative | obligatoire | nom du cloud Cloudinary |
 | `CLOUDINARY_API_KEY` | facultative | obligatoire | clé API Cloudinary |
@@ -91,11 +93,22 @@ Les données PostgreSQL restent dans un volume Docker après `docker compose dow
 | `CLOUDINARY_FOLDER` | `postframe-development` | `postframe-production` | séparation des médias |
 | `SECRET_KEY_BASE` | gérée par Rails | générée par Render | signature Rails |
 
+## API d’authentification
+
+| Méthode | Route | Fonction |
+|---|---|---|
+| `POST` | `/api/v1/registration` | créer un compte et ouvrir une session |
+| `POST` | `/api/v1/session` | se connecter |
+| `GET` | `/api/v1/session` | récupérer l’utilisateur courant |
+| `DELETE` | `/api/v1/session` | se déconnecter |
+
 ## État actuel
 
-- front responsive minimal ;
+- accueil public, modale d’authentification et bibliothèque vide responsive ;
 - API Rails avec endpoint de statut ;
+- inscription, connexion et déconnexion avec cookie de session sécurisé ;
+- modèles `User` et `Session` avec tests d’intégration ;
 - vérification réelle de PostgreSQL depuis le front ;
 - Active Storage configuré pour Cloudinary en production ;
 - environnements Docker Compose, Vercel et Render préparés ;
-- aucun modèle métier ni upload d'image pour le moment.
+- le modèle `Project`, Fabric.js et l’upload d’image restent à développer.

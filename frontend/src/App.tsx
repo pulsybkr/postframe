@@ -1,103 +1,143 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { toast } from 'react-hot-toast'
+import { AppToaster } from './components/AppToaster'
+import { AuthDialog, type AuthMode } from './components/AuthDialog'
+import { Brand } from './components/Brand'
+import { DeleteProjectDialog } from './components/DeleteProjectDialog'
+import { ProjectDialog, type ProjectDialogMode } from './components/ProjectDialog'
+import {
+  createProject,
+  deleteProject as deleteRemoteProject,
+  getCurrentUser,
+  getProjects,
+  logout,
+  updateProject,
+  type User,
+} from './lib/api'
+import type { ProjectDraft } from './lib/projects'
+import { Dashboard } from './pages/Dashboard'
+import { EditorWorkspace } from './pages/EditorWorkspace'
+import { PublicHome } from './pages/PublicHome'
 import './App.css'
 
-type ApiStatus = {
-  application: string
-  status: 'ok' | 'degraded'
-  database: 'connected' | 'unavailable'
-  storage?: string
+function LoadingScreen() {
+  return (
+    <div className="loading-screen" role="status" aria-label="Chargement de votre espace">
+      <Brand />
+      <div className="loading-line" />
+    </div>
+  )
 }
 
-const apiUrl = (import.meta.env.VITE_API_URL ?? 'http://localhost:3001').replace(/\/$/, '')
-
 function App() {
-  const [status, setStatus] = useState<ApiStatus | null>(null)
+  const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const checkApi = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-
-    try {
-      const response = await fetch(`${apiUrl}/api/v1/status`)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      setStatus((await response.json()) as ApiStatus)
-    } catch {
-      setStatus(null)
-      setError("L'API est injoignable. Vérifie VITE_API_URL et la configuration CORS.")
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null)
+  const [projectDialogMode, setProjectDialogMode] = useState<ProjectDialogMode | null>(null)
+  const [projects, setProjects] = useState<ProjectDraft[]>([])
+  const [activeProject, setActiveProject] = useState<ProjectDraft | null>(null)
+  const [projectPendingDeletion, setProjectPendingDeletion] = useState<ProjectDraft | null>(null)
 
   useEffect(() => {
-    void checkApi()
-  }, [checkApi])
+    async function restoreSession() {
+      try {
+        const sessionUser = await getCurrentUser()
+        setUser(sessionUser)
+        if (sessionUser) setProjects(await getProjects())
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Impossible de charger votre session.')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    void restoreSession()
+  }, [])
+
+  async function handleLogout() {
+    await logout()
+    setUser(null)
+    setProjects([])
+    setActiveProject(null)
+  }
+
+  async function deleteProject() {
+    if (!projectPendingDeletion) return
+    try {
+      const deletedProject = projectPendingDeletion
+      await deleteRemoteProject(deletedProject.id)
+      setProjects((currentProjects) => currentProjects.filter((project) => project.id !== deletedProject.id))
+      setProjectPendingDeletion(null)
+      toast.success('Projet supprimé.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Impossible de supprimer ce projet.')
+      throw error
+    }
+  }
+
+  async function saveProject(project: ProjectDraft) {
+    const savedProject = await updateProject(project)
+    setProjects((currentProjects) => currentProjects.map((currentProject) => currentProject.id === savedProject.id ? savedProject : currentProject))
+    setActiveProject(savedProject)
+  }
+
+  if (loading) return <LoadingScreen />
 
   return (
-    <main>
-      <header className="nav">
-        <a className="brand" href="/" aria-label="Postframe, accueil">
-          <span className="brand-mark">P</span>
-          Postframe
-        </a>
-        <span className="environment">Environnement initial</span>
-      </header>
-
-      <section className="hero">
-        <p className="eyebrow">React · Rails · Cloudinary</p>
-        <h1>Le studio est prêt à prendre forme.</h1>
-        <p className="intro">
-          Cette première version valide le déploiement du front, la connexion à l’API Rails
-          et l’accès à PostgreSQL avant de construire l’éditeur.
-        </p>
-
-        <div className={`status-card ${status?.status === 'ok' ? 'is-online' : ''}`}>
-          <div className="status-heading">
-            <span className="pulse" aria-hidden="true" />
-            <div>
-              <span className="label">État de la plateforme</span>
-              <strong>
-                {loading
-                  ? 'Vérification…'
-                  : status
-                    ? 'Tous les systèmes sont opérationnels'
-                    : 'Connexion impossible'}
-              </strong>
-            </div>
-          </div>
-
-          <dl>
-            <div>
-              <dt>Front-end</dt>
-              <dd>React / Vite</dd>
-            </div>
-            <div>
-              <dt>API</dt>
-              <dd>{status?.application ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>Base de données</dt>
-              <dd>{status?.database ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>Stockage</dt>
-              <dd>{status?.storage ?? '—'}</dd>
-            </div>
-          </dl>
-
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button type="button" onClick={() => void checkApi()} disabled={loading}>
-            Relancer le test
-          </button>
-        </div>
-      </section>
-    </main>
+    <>
+      {user && activeProject ? (
+        <EditorWorkspace project={activeProject} onBack={() => setActiveProject(null)} onSave={saveProject} />
+      ) : user ? (
+        <Dashboard
+          user={user}
+          projects={projects}
+          onLogout={handleLogout}
+          onOpenProject={setActiveProject}
+          onOpenProjectDialog={setProjectDialogMode}
+          onRequestDelete={setProjectPendingDeletion}
+        />
+      ) : (
+        <PublicHome onOpenAuth={setAuthMode} />
+      )}
+      {authMode && (
+        <AuthDialog
+          key={authMode}
+          mode={authMode}
+          onClose={() => setAuthMode(null)}
+          onModeChange={setAuthMode}
+          onAuthenticated={(authenticatedUser) => {
+            setUser(authenticatedUser)
+            setAuthMode(null)
+            void getProjects().then(setProjects).catch((error: unknown) => {
+              toast.error(error instanceof Error ? error.message : 'Impossible de charger vos projets.')
+            })
+          }}
+        />
+      )}
+      {projectDialogMode && (
+        <ProjectDialog
+          key={projectDialogMode}
+          mode={projectDialogMode}
+          onClose={() => setProjectDialogMode(null)}
+          onModeChange={setProjectDialogMode}
+          onCreate={async (project) => {
+            const savedProject = await createProject(project)
+            setProjects((currentProjects) => [savedProject, ...currentProjects])
+            setActiveProject(savedProject)
+            setProjectDialogMode(null)
+            toast.success('Projet créé. Vous pouvez commencer à composer.')
+          }}
+        />
+      )}
+      {projectPendingDeletion && (
+        <DeleteProjectDialog
+          project={projectPendingDeletion}
+          onClose={() => setProjectPendingDeletion(null)}
+          onConfirm={deleteProject}
+        />
+      )}
+      {!authMode && <AppToaster />}
+    </>
   )
 }
 
