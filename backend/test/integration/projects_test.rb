@@ -62,6 +62,17 @@ class ProjectsTest < ActionDispatch::IntegrationTest
     assert response.parsed_body.dig("error", "fields", "background_color").present?
   end
 
+  test "accepts serialized Fabric canvas content from a multipart form" do
+    fabric_content = { fabric: { version: "7.4.0", objects: [ { type: "i-text", text: "Bonjour" } ] } }
+
+    post api_v1_projects_url, params: {
+      project: project_params(name: "Composition").merge(content_json: fabric_content.to_json)
+    }
+
+    assert_response :created
+    assert_equal "Bonjour", response.parsed_body.dig("project", "content", "fabric", "objects", 0, "text")
+  end
+
   private
     def project_params(name:, background_color: "#ffffff")
       {

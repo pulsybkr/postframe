@@ -18,6 +18,7 @@ export type ProjectDraft = {
     url: string
     file?: File
   }
+  content?: Record<string, unknown>
 }
 
 export const projectFormats: ProjectFormat[] = [

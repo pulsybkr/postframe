@@ -106,6 +106,7 @@ type ApiProject = {
   name: string
   format: ProjectFormat
   background_color: string | null
+  content: Record<string, unknown>
   image: {
     filename: string
     url: string
@@ -121,6 +122,7 @@ function projectPayload(project: Omit<ProjectDraft, 'id'>) {
   data.set('project[format][width]', String(project.format.width))
   data.set('project[format][height]', String(project.format.height))
   if (project.background) data.set('project[background_color]', project.background)
+  if (project.content) data.set('project[content_json]', JSON.stringify(project.content))
   if (project.image?.file) data.set('project[image]', project.image.file)
   return data
 }
@@ -131,6 +133,7 @@ function projectFromApi(project: ApiProject): ProjectDraft {
     name: project.name,
     format: project.format,
     background: project.background_color ?? undefined,
+    content: project.content,
     image: project.image ? { name: project.image.filename, url: project.image.url } : undefined,
   }
 }

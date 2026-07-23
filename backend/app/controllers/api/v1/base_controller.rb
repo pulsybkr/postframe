@@ -12,6 +12,15 @@ module Api
         }, status: :not_found
       end
 
+      rescue_from ActionController::BadRequest do
+        render json: {
+          error: {
+            code: "invalid_request",
+            message: "Les données envoyées sont invalides."
+          }
+        }, status: :bad_request
+      end
+
       private
         def disable_cache
           response.headers["Cache-Control"] = "no-store"

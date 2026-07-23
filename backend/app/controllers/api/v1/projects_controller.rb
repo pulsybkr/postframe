@@ -49,6 +49,7 @@ module Api
           attributes = params.require(:project).permit(
             :name,
             :background_color,
+            :content_json,
             content: {},
             format: %i[id label description width height]
           )
@@ -63,8 +64,19 @@ module Api
             canvas_height: format[:height]
           }
           project[:background_color] = attributes[:background_color] if attributes.key?(:background_color)
-          project[:content] = attributes[:content] if attributes.key?(:content)
+          project[:content] = parsed_content(attributes) if attributes.key?(:content) || attributes[:content_json].present?
           project
+        end
+
+        def parsed_content(attributes)
+          return attributes[:content] if attributes.key?(:content)
+
+          content = JSON.parse(attributes[:content_json])
+          raise ActionController::BadRequest unless content.is_a?(Hash)
+
+          content
+        rescue JSON::ParserError
+          raise ActionController::BadRequest
         end
 
         def attach_image(project)
