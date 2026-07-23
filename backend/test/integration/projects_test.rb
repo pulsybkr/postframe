@@ -76,6 +76,7 @@ class ProjectsTest < ActionDispatch::IntegrationTest
   test "lists projects with locally stored images" do
     project = users(:one).projects.create!(project_record_attributes(name: "Image locale"))
     project.image.attach(io: StringIO.new("test-image"), filename: "visuel.png", content_type: "image/png")
+    project.rendered_image.attach(io: StringIO.new("rendered-image"), filename: "visuel-final.png", content_type: "image/png")
 
     get api_v1_projects_url, as: :json
 
@@ -83,6 +84,8 @@ class ProjectsTest < ActionDispatch::IntegrationTest
     image = response.parsed_body.fetch("projects").find { |item| item.fetch("id") == project.id }.fetch("image")
     assert_equal "visuel.png", image.fetch("filename")
     assert_match %r{http://www\.example\.com/rails/active_storage/blobs/}, image.fetch("url")
+    rendered_image = response.parsed_body.fetch("projects").find { |item| item.fetch("id") == project.id }.fetch("rendered_image")
+    assert_equal "visuel-final.png", rendered_image.fetch("filename")
   end
 
   private
