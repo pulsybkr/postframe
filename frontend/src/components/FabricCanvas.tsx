@@ -79,6 +79,17 @@ const defaultCanvasAdjustments: CanvasAdjustments = {
   threshold: 0,
 }
 
+const selectionControlStyle = {
+  borderColor: '#d85a3c',
+  borderScaleFactor: 2.5,
+  cornerColor: '#fff7f2',
+  cornerSize: 26,
+  cornerStrokeColor: '#d85a3c',
+  padding: 12,
+  transparentCorners: false,
+  touchCornerSize: 40,
+}
+
 export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(function FabricCanvas({ onAdjustmentsChange, onChange, onGlobalFilterChange, onLayersChange, onSelectionChange, project }, ref) {
   const canvasElementRef = useRef<HTMLCanvasElement>(null)
   const canvasRef = useRef<Canvas | null>(null)
@@ -135,6 +146,9 @@ export const FabricCanvas = forwardRef<FabricCanvasHandle, FabricCanvasProps>(fu
       backgroundColor: initialProject.background ?? fallbackBackground,
       height: initialProject.format.height,
       preserveObjectStacking: true,
+      selectionBorderColor: '#d85a3c',
+      selectionColor: 'rgba(216, 90, 60, 0.12)',
+      selectionLineWidth: 2,
       width: initialProject.format.width,
     })
     canvasRef.current = canvas
@@ -441,6 +455,7 @@ function nameObject(object: FabricObject, kind: LayerKind, name: string) {
   meta.postframeId ??= crypto.randomUUID()
   meta.postframeKind = kind
   meta.postframeName = name
+  applyAccessibleControls(object)
 }
 
 function ensureObjectMetadata(canvas: Canvas) {
@@ -449,6 +464,11 @@ function ensureObjectMetadata(canvas: Canvas) {
     const kind: LayerKind = objectMeta(object).postframeKind ?? (inferredFilter ? 'filter' : object instanceof FabricImage ? 'image' : object instanceof IText ? 'text' : 'shape')
     nameObject(object, kind, kind === 'image' ? 'Image' : kind === 'text' ? 'Texte' : kind === 'filter' ? 'Filtre global' : 'Forme')
   })
+}
+
+function applyAccessibleControls(object: FabricObject) {
+  if (objectMeta(object).postframeKind === 'filter') return
+  object.set(selectionControlStyle)
 }
 
 function toLayer(object: FabricObject): CanvasLayer {
