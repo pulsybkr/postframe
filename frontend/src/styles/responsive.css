@@ -1,0 +1,174 @@
+@media (max-width: 900px) {
+  .public-main {
+    grid-template-columns: 1fr;
+  }
+
+  .welcome-copy {
+    max-width: 42rem;
+  }
+
+  .studio-feature {
+    margin-left: 8vw;
+    max-width: min(470px, 85vw);
+  }
+
+  .editor-layout.has-panel { grid-template-columns: 72px 238px minmax(0, 1fr); }
+
+  .editor-canvas {
+    max-width: min(61vw, 650px);
+  }
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    height: 62px;
+    padding-inline: 1rem;
+  }
+
+  .topbar-actions .text-button,
+  .account-copy,
+  .dashboard-topbar nav {
+    display: none;
+  }
+
+  .public-main {
+    min-height: auto;
+    padding-block: 3.5rem 4.5rem;
+  }
+
+  .welcome-copy h1 {
+    font-size: clamp(2.75rem, 14vw, 4.25rem);
+  }
+
+  .studio-feature {
+    margin-left: 0;
+    max-width: none;
+  }
+
+  .studio-image-wrap img {
+    height: min(70vh, 580px);
+  }
+
+  .studio-note {
+    bottom: 1rem;
+    left: 1rem;
+    max-width: calc(100% - 2rem);
+  }
+
+  .dashboard-topbar {
+    display: flex;
+  }
+
+  .library-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .library-actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+    width: 100%;
+  }
+
+  .library-actions .primary-button,
+  .library-actions .secondary-button {
+    width: 100%;
+  }
+
+  .format-picker { grid-template-columns: 1fr; }
+
+  .project-dialog-body { padding: 1.35rem; }
+
+  .project-dialog {
+    border-radius: 10px;
+    max-height: calc(100dvh - 1rem);
+    max-width: calc(100vw - 1rem);
+  }
+
+  .project-dialog-actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .project-dialog-actions .primary-button,
+  .project-dialog-actions .text-button { width: 100%; }
+
+  .unsaved-dialog-actions { align-items: stretch; flex-direction: column-reverse; }
+  .unsaved-dialog-actions .primary-button,
+  .unsaved-dialog-actions .secondary-button,
+  .unsaved-dialog-actions .text-button { justify-content: center; width: 100%; }
+
+  .import-preview { grid-template-columns: 56px minmax(0, 1fr); }
+  .import-preview img { height: 56px; width: 56px; }
+  .import-preview .text-button { grid-column: 1 / -1; justify-self: start; padding-left: 0; }
+
+  .editor-topbar { grid-template-columns: 1fr auto; }
+  .editor-project-name { display: none; }
+
+  .editor-layout,
+  .editor-layout.has-panel {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: calc(100dvh - 62px);
+    min-height: 0;
+  }
+
+  .editor-layout.has-panel { grid-template-rows: minmax(180px, 1fr) auto minmax(0, 38dvh); }
+
+  .editor-stage { grid-row: 1; padding: 0.5rem; }
+  .editor-canvas { height: min(calc(100dvh - 290px), 560px); max-height: calc(100dvh - 290px); max-width: calc(100vw - 2.5rem); }
+
+  .editor-tools {
+    border-bottom: 1px solid var(--border);
+    border-right: 0;
+    display: flex;
+    flex-direction: row;
+    grid-row: 2;
+    height: 61px;
+    justify-content: space-around;
+    min-height: 61px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.4rem;
+  }
+
+  .editor-tools button { flex: 0 0 62px; min-height: 52px; }
+  .editor-color-tool { flex: 0 0 62px; min-height: 52px; }
+
+  .editor-inspector {
+    border-right: 0;
+    border-top: 1px solid var(--border);
+    display: grid;
+    gap: 1rem;
+    grid-row: 3;
+    grid-template-columns: 1fr;
+    padding: 0.8rem 1rem;
+  }
+
+  .editor-inspector { max-height: 38dvh; overflow: auto; }
+  .editor-inspector.is-layers { display: block; }
+  .editor-inspector.is-layers .layer-list { max-height: min(30dvh, 270px); }
+  .canvas-space { padding: 1rem; }
+  .canvas-wrap { min-width: 0; }
+  .zoom-control { bottom: 0.75rem; left: 0.75rem; }
+  .zoom-control input { width: 76px; }
+
+  .auth-dialog {
+    border-radius: 10px;
+    max-height: calc(100dvh - 1rem);
+    max-width: calc(100vw - 1rem);
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
