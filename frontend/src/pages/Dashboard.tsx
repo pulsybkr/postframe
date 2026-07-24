@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { toast } from 'react-hot-toast'
 import { AccountMenu } from '../components/AccountMenu'
 import { Brand } from '../components/Brand'
+import { OperationLoader } from '../components/OperationLoader'
 import type { User } from '../lib/api'
 import type { ProjectDraft } from '../lib/projects'
 import type { ProjectDialogMode } from '../components/ProjectDialog'
@@ -25,6 +26,7 @@ export function Dashboard({
   const [renamingProject, setRenamingProject] = useState<ProjectDraft | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [isRenaming, setIsRenaming] = useState(false)
+  const [downloadingProjectId, setDownloadingProjectId] = useState<string | null>(null)
 
   async function handleLogout() {
     try {
@@ -57,8 +59,9 @@ export function Dashboard({
 
   async function downloadProject(project: ProjectDraft) {
     if (!project.renderedImageUrl) return toast.error('Enregistrez d’abord le projet pour générer son PNG.')
+    setDownloadingProjectId(project.id)
     try {
-      const response = await fetch(project.renderedImageUrl, { credentials: 'include' })
+      const response = await fetch(project.renderedImageUrl)
       if (!response.ok) throw new Error()
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
@@ -68,6 +71,8 @@ export function Dashboard({
       URL.revokeObjectURL(url)
     } catch {
       toast.error('Impossible de télécharger ce PNG.')
+    } finally {
+      setDownloadingProjectId(null)
     }
   }
 
@@ -116,7 +121,9 @@ export function Dashboard({
                     <summary aria-label={`Actions pour ${project.name}`}><DotsThree size={19} weight="bold" /></summary>
                     <div>
                       <button type="button" onClick={() => startRename(project)}><PencilSimple size={16} />Renommer</button>
-                      <button type="button" onClick={() => void downloadProject(project)} disabled={!project.renderedImageUrl}><DownloadSimple size={16} />Télécharger</button>
+                      <button type="button" onClick={() => void downloadProject(project)} disabled={!project.renderedImageUrl || downloadingProjectId === project.id}>
+                        {downloadingProjectId === project.id ? <OperationLoader label="Téléchargement…" /> : <><DownloadSimple size={16} />Télécharger</>}
+                      </button>
                       <button type="button" className="is-danger" onClick={() => onRequestDelete(project)}><Trash size={16} />Supprimer</button>
                     </div>
                   </details>
