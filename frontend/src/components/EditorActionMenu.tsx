@@ -1,5 +1,6 @@
 import { DownloadSimple, FloppyDisk, SignOut, SpinnerGap } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { OperationLoader } from './OperationLoader'
 
 type EditorActionMenuProps = {
   onExport: () => Promise<void>
@@ -60,8 +61,13 @@ export function EditorActionMenu({ onExport, onQuit, onSave }: EditorActionMenuP
         aria-expanded={isOpen}
         aria-haspopup="menu"
         onClick={() => setIsOpen((open) => !open)}
+        disabled={isSaving || isExporting}
       >
-        Actions
+        {isSaving
+          ? <OperationLoader label="Enregistrement…" />
+          : isExporting
+            ? <OperationLoader label="Export…" />
+            : 'Actions'}
       </button>
       {isOpen && (
         <div className="editor-actions-menu" id={menuId} role="menu" aria-label="Actions du projet">

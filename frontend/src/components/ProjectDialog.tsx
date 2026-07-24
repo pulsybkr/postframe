@@ -8,6 +8,7 @@ import {
   type ProjectFormatId,
 } from '../lib/projects'
 import { Brand } from './Brand'
+import { OperationLoader } from './OperationLoader'
 
 export type ProjectDialogMode = 'create' | 'import'
 
@@ -133,10 +134,20 @@ export function ProjectDialog({
   }
 
   return (
-    <dialog className="project-dialog" ref={dialogRef} onCancel={onClose} onClose={onClose} aria-labelledby="project-dialog-title">
+    <dialog
+      className="project-dialog"
+      ref={dialogRef}
+      onCancel={(event) => {
+        if (importing) event.preventDefault()
+        else onClose()
+      }}
+      onClose={onClose}
+      aria-labelledby="project-dialog-title"
+      aria-busy={importing}
+    >
       <div className="dialog-topline">
         <Brand />
-        <button className="icon-button" type="button" aria-label="Fermer" onClick={onClose}><X size={20} weight="bold" /></button>
+        <button className="icon-button" type="button" aria-label="Fermer" onClick={onClose} disabled={importing}><X size={20} weight="bold" /></button>
       </div>
       <div className="project-dialog-body">
         <div className="dialog-heading">
@@ -145,22 +156,31 @@ export function ProjectDialog({
           <p>{isImport ? 'Déposez une image ou choisissez un fichier. Le projet s’ouvre immédiatement avec ses dimensions.' : 'Choisissez un format maintenant. Vous pourrez le modifier ensuite.'}</p>
         </div>
         <div className="project-tabs" role="tablist" aria-label="Méthode de création">
-          <button type="button" role="tab" aria-selected={!isImport} className={!isImport ? 'is-active' : ''} onClick={() => changeMode('create')}>Nouveau projet</button>
-          <button type="button" role="tab" aria-selected={isImport} className={isImport ? 'is-active' : ''} onClick={() => changeMode('import')}>Importer une image</button>
+          <button type="button" role="tab" aria-selected={!isImport} className={!isImport ? 'is-active' : ''} onClick={() => changeMode('create')} disabled={importing}>Nouveau projet</button>
+          <button type="button" role="tab" aria-selected={isImport} className={isImport ? 'is-active' : ''} onClick={() => changeMode('import')} disabled={importing}>Importer une image</button>
         </div>
         {isImport ? (
           <div className="project-form">
             <div
-              className="drop-zone"
+              className={`drop-zone ${importing ? 'is-loading' : ''}`}
               onDragOver={(event) => event.preventDefault()}
               onDrop={handleDrop}
               aria-busy={importing}
             >
               <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void selectImage(event.target.files?.[0])} />
-              <span className="drop-zone-icon" aria-hidden="true"><UploadSimple size={24} /></span>
-              <strong>{importing ? 'Création du projet…' : 'Déposez votre image ici'}</strong>
-              <span>{importing ? 'Lecture des dimensions de l’image' : 'JPEG, PNG ou WebP, jusqu’à 10 Mo'}</span>
-              <button type="button" className="secondary-button" onClick={() => inputRef.current?.click()} disabled={importing}>Choisir un fichier</button>
+              {importing ? (
+                <>
+                  <OperationLoader label="Import et création…" />
+                  <span>L’image est envoyée et préparée pour l’éditeur.</span>
+                </>
+              ) : (
+                <>
+                  <span className="drop-zone-icon" aria-hidden="true"><UploadSimple size={24} /></span>
+                  <strong>Déposez votre image ici</strong>
+                  <span>JPEG, PNG ou WebP, jusqu’à 10 Mo</span>
+                  <button type="button" className="secondary-button" onClick={() => inputRef.current?.click()}>Choisir un fichier</button>
+                </>
+              )}
             </div>
             {error && <p className="form-error" role="alert">{error}</p>}
             <button type="button" className="text-button import-cancel" onClick={onClose} disabled={importing}>Annuler</button>
@@ -196,7 +216,9 @@ export function ProjectDialog({
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="project-dialog-actions">
               <button type="button" className="text-button" onClick={onClose} disabled={importing}>Annuler</button>
-              <button className="primary-button" type="submit" disabled={importing}>{importing ? 'Création…' : 'Commencer le projet'} <ArrowRight size={18} weight="bold" /></button>
+              <button className="primary-button" type="submit" disabled={importing}>
+                {importing ? <OperationLoader label="Création…" /> : <>Commencer le projet <ArrowRight size={18} weight="bold" /></>}
+              </button>
             </div>
           </form>
         )}
