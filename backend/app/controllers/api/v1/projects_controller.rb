@@ -117,12 +117,7 @@ module Api
           {
             filename: project.image.filename.to_s,
             content_type: project.image.content_type,
-            url: rails_blob_url(
-              project.image,
-              host: request.host,
-              port: request.optional_port,
-              protocol: request.protocol
-            )
+            url: media_url(project.image)
           }
         end
 
@@ -132,8 +127,19 @@ module Api
           {
             filename: project.rendered_image.filename.to_s,
             content_type: project.rendered_image.content_type,
-            url: rails_blob_url(project.rendered_image, host: request.host, port: request.optional_port, protocol: request.protocol)
+            url: media_url(project.rendered_image)
           }
+        end
+
+        def media_url(attachment)
+          return attachment.blob.url if attachment.blob.service_name == "cloudinary"
+
+          rails_blob_url(
+            attachment,
+            host: request.host,
+            port: request.optional_port,
+            protocol: request.protocol
+          )
         end
     end
   end
